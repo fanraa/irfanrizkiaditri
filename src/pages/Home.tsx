@@ -898,18 +898,16 @@ export function Home() {
             <div className="relative flex flex-col lg:flex-row gap-8 lg:gap-12 justify-center lg:justify-between items-center lg:items-start pt-4 md:pt-8 w-full min-h-[400px]">
               {/* Mobile/Tablet Image (only active image mounted to keep mobile RAM/GPU light) */}
               <div className="flex justify-center w-full lg:hidden relative z-10 -mb-4 cursor-pointer" onClick={changeCharacterImage}>
-                <div
-                  className="relative w-64 h-64 sm:w-72 sm:h-72 md:w-80 md:h-80"
-                  style={{
-                    WebkitMaskImage: "linear-gradient(to bottom, rgba(0,0,0,1) 80%, rgba(0,0,0,0) 100%)",
-                    maskImage: "linear-gradient(to bottom, rgba(0,0,0,1) 80%, rgba(0,0,0,0) 100%)",
-                  }}
-                >
+                <div className="relative w-72 h-72 sm:w-80 sm:h-80 md:w-[22rem] md:h-[22rem]">
                   <img
                     key={mobileCharacterSrc}
                     src={mobileCharacterSrc}
                     alt="Fanra background"
-                    className="absolute inset-0 w-full h-full object-contain object-bottom origin-bottom scale-110 translate-y-[5%] animate-in fade-in duration-300"
+                    className="w-full h-full object-contain object-bottom animate-in fade-in duration-300"
+                    style={{
+                      WebkitMaskImage: "linear-gradient(to bottom, rgba(0,0,0,1) 82%, rgba(0,0,0,0) 100%)",
+                      maskImage: "linear-gradient(to bottom, rgba(0,0,0,1) 82%, rgba(0,0,0,0) 100%)",
+                    }}
                     loading="eager"
                     decoding="async"
                     fetchPriority="high"
@@ -947,18 +945,16 @@ export function Home() {
                 className="hidden lg:flex w-5/12 max-w-lg justify-end relative z-10 cursor-pointer"
                 onClick={changeCharacterImage}
               >
-                <div
-                  className="relative w-80 h-80 xl:w-[28rem] xl:h-[28rem]"
-                  style={{
-                    WebkitMaskImage: "linear-gradient(to bottom, rgba(0,0,0,1) 80%, rgba(0,0,0,0) 100%)",
-                    maskImage: "linear-gradient(to bottom, rgba(0,0,0,1) 80%, rgba(0,0,0,0) 100%)",
-                  }}
-                >
+                <div className="relative w-[22rem] h-[22rem] xl:w-[28rem] xl:h-[28rem]">
                   <img
                     key={desktopCharacterSrc}
                     src={desktopCharacterSrc}
                     alt="Fanra"
-                    className="absolute inset-0 w-full h-full object-contain scale-110 xl:scale-125 origin-bottom translate-y-[5%] animate-in fade-in duration-300"
+                    className="w-full h-full object-contain object-bottom animate-in fade-in duration-300"
+                    style={{
+                      WebkitMaskImage: "linear-gradient(to bottom, rgba(0,0,0,1) 82%, rgba(0,0,0,0) 100%)",
+                      maskImage: "linear-gradient(to bottom, rgba(0,0,0,1) 82%, rgba(0,0,0,0) 100%)",
+                    }}
                     loading="eager"
                     decoding="async"
                     fetchPriority="high"
