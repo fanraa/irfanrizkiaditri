@@ -162,6 +162,24 @@
   }
 }
 
+@keyframes marquee-pause {
+  0%, 20% {
+    transform: translate3d(0, 0, 0);
+    animation-timing-function: cubic-bezier(0.42, 0, 0.58, 1);
+  }
+  92%, 100% {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+.animate-marquee-pause {
+  display: inline-flex;
+  align-items: center;
+  width: max-content;
+  will-change: transform;
+  animation: marquee-pause 12s linear infinite;
+}
+
 .custom-mini-scrollbar {
   scrollbar-width: thin;
   scrollbar-color: rgba(148, 163, 184, 0.45) transparent;

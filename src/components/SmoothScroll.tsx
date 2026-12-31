@@ -19,28 +19,36 @@ export function SmoothScroll({ children }: { children: React.ReactNode }) {
   const location = useLocation();
 
   useEffect(() => {
-    // Instantiate Lenis with weighted, silky smooth inertial scroll configuration
+    const isTouchOrReducedMotion =
+      typeof window !== "undefined" &&
+      (window.matchMedia("(pointer: coarse)").matches ||
+        window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+
+    // On mobile/touch devices, native OS scroll is hardware-accelerated and far smoother on low-end phones
+    if (isTouchOrReducedMotion) {
+      return;
+    }
+
+    // Instantiate Lenis with weighted, silky smooth inertial scroll configuration on desktop
     const lenis = new Lenis({
-      duration: 1.4, // Generous duration for a graceful, delayed momentum feel
-      lerp: 0.075, // Damped interpolation gives that weighty, elegant gliding sensation
-      easing: (t: number) => Math.min(1, 1.001 - Math.pow(2, -10 * t)), // Exponential deceleration
+      duration: 1.2,
+      lerp: 0.085,
+      easing: (t: number) => Math.min(1, 1.001 - Math.pow(2, -10 * t)),
       orientation: "vertical",
       gestureOrientation: "vertical",
       smoothWheel: true,
-      wheelMultiplier: 0.9, // Gentle wheel response preventing jarring jumps
+      wheelMultiplier: 0.9,
       touchMultiplier: 1.2,
       infinite: false,
-      autoRaf: false, // Managed manually via component RAF loop for precise lifecycle cleanup
+      autoRaf: false,
     });
 
     lenisRef.current = lenis;
 
-    // Optional: make lenis accessible on window for debugging or deep script interactions
     if (typeof window !== "undefined") {
       (window as any).lenis = lenis;
     }
 
-    // Fallback RAF loop just in case autoRaf needs reinforcement
     let animationFrameId: number;
     function onRaf(time: number) {
       lenis.raf(time);
@@ -58,16 +66,20 @@ export function SmoothScroll({ children }: { children: React.ReactNode }) {
     };
   }, []);
 
-  // When changing pages across any menu route, smoothly reset position to top
+  // When changing pages across any menu route, reset position to top
   useEffect(() => {
     if (lenisRef.current) {
       lenisRef.current.scrollTo(0, { immediate: true });
+    } else if (typeof window !== "undefined") {
+      window.scrollTo(0, 0);
     }
   }, [location.pathname]);
 
   const scrollTo = (target: number | string | HTMLElement, options?: any) => {
     if (lenisRef.current) {
       lenisRef.current.scrollTo(target, options);
+    } else if (typeof target === "number" && typeof window !== "undefined") {
+      window.scrollTo({ top: target, behavior: options?.immediate ? "auto" : "smooth" });
     }
   };
 

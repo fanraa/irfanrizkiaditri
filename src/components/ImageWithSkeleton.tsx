@@ -55,8 +55,8 @@ export function ImageWithSkeleton({
           loading="lazy"
           decoding="async"
           className={cn(
-            "w-full h-full object-cover transition-all duration-700 ease-in-out",
-            isLoading ? "opacity-0 scale-105 blur-sm" : "opacity-100 scale-100 blur-0",
+            "w-full h-full object-cover transition-opacity duration-300 ease-out",
+            isLoading ? "opacity-0" : "opacity-100",
             className // Preserve the hover states and specific positioning logic from parent
           )}
           onLoad={() => setIsLoading(false)}

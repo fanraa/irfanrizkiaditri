@@ -1,11 +1,12 @@
 import { SEO } from "@/components/SEO";
+import { getActiveSiteOrigin } from "@/lib/siteUrl";
 import { ImageWithSkeleton } from "@/components/ImageWithSkeleton";
 import { PlaySearchModal } from "@/components/PlaySearchModal";
 
 import YouTube from 'react-youtube';
 import React, { useEffect, useState, useRef, useMemo } from "react";
 import { PageTransition } from "@/components/PageTransition";
-import { Languages, Palette, Play, Pause, GripVertical, Music as MusicIcon, Loader2, Shuffle, Edit2, MoreVertical, Clock, Repeat, Repeat1, ChevronRight, Sparkles, Minimize2, Maximize2, SkipBack, SkipForward, ListMusic, Globe } from "lucide-react";
+import { Palette, Play, Pause, GripVertical, Music as MusicIcon, Loader2, Shuffle, Edit2, MoreVertical, Clock, Repeat, Repeat1, ChevronRight, Sparkles, Minimize2, Maximize2, SkipBack, SkipForward, ListMusic, Globe } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Reorder, useDragControls, motion, AnimatePresence } from 'motion/react';
 
@@ -305,7 +306,7 @@ function AddTrackModal({ isOpen, onClose, onAdded, existingTracks }: { isOpen: b
         setSearchResults(formattedResults);
       } catch (fallbackErr) {
         console.error(fallbackErr);
-        alert('Gagal mencari lagu. Fitur ini memerlukan backend atau koneksi internet yang stabil.');
+        alert('Failed to search songs. This feature requires a stable internet connection.');
       }
     } finally {
       setIsSearching(false);
@@ -542,7 +543,7 @@ function AddTrackModal({ isOpen, onClose, onAdded, existingTracks }: { isOpen: b
   );
 }
 
-function TrackItem({ track, isAdmin, isCurrentTrack, togglePlay, isPlaying, onEdit }: any) {
+const TrackItem = React.memo(function TrackItem({ track, isAdmin, isCurrentTrack, togglePlay, isPlaying, isBuffering, onEdit }: any) {
   const controls = useDragControls();
   const { addToQueue } = useAudio();
   const [showMenu, setShowMenu] = useState(false);
@@ -646,8 +647,16 @@ function TrackItem({ track, isAdmin, isCurrentTrack, togglePlay, isPlaying, onEd
           "ml-2 sm:ml-4 flex-shrink-0 w-10 h-10 flex items-center justify-center transition-all outline-none rounded-full",
           isCurrentTrack ? "text-slate-800 hover:bg-slate-200/50" : "text-slate-400 hover:text-slate-600 hover:bg-slate-100"
         )}
+        title={isBuffering ? "Buffering..." : (isCurrentTrack && isPlaying) ? "Pause" : "Play"}
+        aria-busy={isBuffering}
       >
-        {(isCurrentTrack && isPlaying) ? <Pause className="w-5 h-5" fill="currentColor" /> : <Play className="w-5 h-5 ml-0.5" fill="currentColor" />}
+        {isBuffering ? (
+          <Loader2 className="w-5 h-5 animate-spin text-slate-700" />
+        ) : (isCurrentTrack && isPlaying) ? (
+          <Pause className="w-5 h-5" fill="currentColor" />
+        ) : (
+          <Play className="w-5 h-5 ml-0.5" fill="currentColor" />
+        )}
       </button>
 
       <div className="relative ml-1 sm:ml-2">
@@ -674,7 +683,7 @@ function TrackItem({ track, isAdmin, isCurrentTrack, togglePlay, isPlaying, onEd
       </div>
     </Reorder.Item>
   );
-}
+});
 
 function EditTrackModal({ isOpen, onClose, track, onSaved }: { isOpen: boolean; onClose: () => void; track: any; onSaved: () => void }) {
   const [loading, setLoading] = useState(false);
@@ -868,7 +877,7 @@ export function Music() {
     loading,
     playingId,
     isPlaying,
-    currentTime,
+    isBuffering,
     duration,
     isShuffled,
     repeatMode, sleepTimerEnd, setSleepTimer,
@@ -883,7 +892,6 @@ export function Music() {
     handleShuffle,
     handleRepeat,
     updateTracksOrder,
-    isIndoSong,
     handleSeek,
     isCharacterMode,
     setIsCharacterMode,
@@ -896,7 +904,6 @@ export function Music() {
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [showMenuTimerOptions, setShowMenuTimerOptions] = useState(false);
   const [showFullLyrics, setShowFullLyrics] = useState(false);
-  const [showTranslation, setShowTranslation] = useState(false);
   const [characterSearch, setCharacterSearch] = useState("");
   const [isCharSearchDropdownOpen, setIsCharSearchDropdownOpen] = useState(false);
   const [internetResults, setInternetResults] = useState<any[]>([]);
@@ -1031,10 +1038,6 @@ export function Music() {
   useEffect(() => { getDoc(doc(db, 'site_content', 'assets')).then(docSnap => { if (docSnap.exists() && docSnap.data().musicImage) { setMusicImage(docSnap.data().musicImage); } }); }, []);
 
   useEffect(() => {
-    if (isIndoSong) setShowTranslation(false);
-  }, [isIndoSong]);
-
-  useEffect(() => {
     if (showFullLyrics && lyricsContainerRef.current) {
       const activeElement = lyricsContainerRef.current.querySelector(".active-lyric") as HTMLElement;
       if (activeElement) {
@@ -1096,9 +1099,40 @@ export function Music() {
     return `hsla(${h}, 70%, 85%, 0.6)`;
   }, [playingId, dominantColors]);
 
+  const siteOrigin = getActiveSiteOrigin();
+  const playlistStructuredData = useMemo(
+    () => ({
+      "@context": "https://schema.org",
+      "@type": "MusicPlaylist",
+      name: "Perspective of Fanra – Curated Playlist by Irfan Rizki Aditri",
+      url: `${siteOrigin}/music`,
+      description:
+        "Personal curated music playlist by Irfan Rizki Aditri (Fanra) with interactive playback, lyrics, and song details.",
+      numTracks: tracks.length,
+      author: {
+        "@type": "Person",
+        name: "Irfan Rizki Aditri",
+      },
+      track: tracks.slice(0, 30).map((t) => ({
+        "@type": "MusicRecording",
+        name: t.title || t.name || "Untitled Track",
+        byArtist: {
+          "@type": "MusicGroup",
+          name: t.artist || "Unknown Artist",
+        },
+      })),
+    }),
+    [siteOrigin, tracks]
+  );
+
   return (
     <>
-      <SEO title="Music" description="My personal playlist and music player." url={window.location.href} />
+      <SEO
+        title="Playlist"
+        description="Personal curated music playlist by Irfan Rizki Aditri (Fanra) – Perspective of Fanra. Listen to favorite songs, view synced lyrics, and discover music."
+        keywords="Irfan Rizki Aditri Playlist, Fanra Music, Perspective of Fanra Playlist"
+        structuredData={playlistStructuredData}
+      />
       <PageTransition>
       <div 
         className="fixed inset-0 pointer-events-none transition-colors duration-[1500ms] ease-in-out z-0"
@@ -1129,7 +1163,7 @@ export function Music() {
                     setIsCharSearchDropdownOpen(true);
                   }}
                   onFocus={() => setIsCharSearchDropdownOpen(true)}
-                  placeholder="Cari lagu..."
+                  placeholder="Search songs..."
                   className="w-full h-full pl-9 pr-8 text-xs sm:text-sm bg-white/40 hover:bg-white/60 focus:bg-white/80 backdrop-blur-md border border-white/50 focus:border-slate-300/80 rounded-full shadow-[0_2px_8px_rgba(0,0,0,0.03)] text-slate-700 placeholder-slate-400/80 focus:outline-none focus:ring-1 focus:ring-slate-300/40 transition-all duration-200"
                 />
                 {isSearchingInternet && (
@@ -1171,7 +1205,7 @@ export function Music() {
                       touchAction: 'pan-y',
                       WebkitOverflowScrolling: 'touch',
                     }}
-                    className="absolute left-0 right-0 top-full mt-2 w-full max-h-[55vh] sm:max-h-[380px] bg-white/95 backdrop-blur-2xl border border-slate-200/90 rounded-2xl shadow-2xl z-50 py-1.5 overflow-y-auto font-sans animate-in fade-in zoom-in-95 duration-150 custom-mini-scrollbar select-auto"
+                    className="absolute left-0 right-0 top-full mt-2 w-full max-h-[55vh] sm:max-h-[380px] bg-white/95 backdrop-blur-md border border-slate-200/90 rounded-2xl shadow-2xl z-50 py-1.5 overflow-y-auto font-sans animate-in fade-in zoom-in-95 duration-150 custom-mini-scrollbar select-auto"
                   >
                     {/* Internet Results (No header text) */}
                     {internetResults.length > 0 && (
@@ -1253,14 +1287,14 @@ export function Music() {
                     {isSearchingInternet && internetResults.length === 0 && filteredTracks.length === 0 && (
                       <div className="px-4 py-3 flex items-center justify-center gap-2 text-xs text-slate-400">
                         <Loader2 className="w-3.5 h-3.5 animate-spin text-slate-500" />
-                        <span>Mencari lagu...</span>
+                        <span>Searching songs...</span>
                       </div>
                     )}
 
                     {/* Empty state when finished searching and nothing found */}
                     {!isSearchingInternet && internetResults.length === 0 && filteredTracks.length === 0 && (
                       <div className="px-4 py-3 text-center text-xs text-slate-400">
-                        Lagu tidak ditemukan
+                        No songs found
                       </div>
                     )}
                   </div>
@@ -1278,7 +1312,7 @@ export function Music() {
                     ? "text-white/90 hover:text-white hover:bg-white/15 active:bg-white/25 drop-shadow-[0_2px_6px_rgba(0,0,0,0.6)]" 
                     : "text-slate-700 hover:text-slate-900 hover:bg-black/5 active:bg-black/10"
                 )}
-                title="Opsi"
+                title="Options"
               >
                 <MoreVertical className="w-5 h-5" />
               </button>
@@ -1286,8 +1320,8 @@ export function Music() {
               {isMenuOpen && (
                 <>
                   <div className="fixed inset-0 z-40" onClick={() => { setIsMenuOpen(false); setShowMenuTimerOptions(false); }} />
-                  <div className="absolute right-0 top-full mt-2 w-52 bg-white/95 backdrop-blur-2xl border border-slate-200/80 rounded-2xl shadow-2xl z-50 py-1.5 animate-in fade-in zoom-in-95 duration-150 overflow-hidden font-sans text-slate-700">
-                    {/* 1. Keluar */}
+                  <div className="absolute right-0 top-full mt-2 w-52 bg-white/95 backdrop-blur-md border border-slate-200/80 rounded-2xl shadow-2xl z-50 py-1.5 animate-in fade-in zoom-in-95 duration-150 overflow-hidden font-sans text-slate-700">
+                    {/* 1. Exit Fullscreen */}
                     <button
                       onClick={() => {
                         setIsCharacterMode(false);
@@ -1296,7 +1330,7 @@ export function Music() {
                       className="w-full text-left px-3.5 py-2.5 text-[13.5px] text-slate-700 hover:bg-slate-100/70 flex items-center gap-2.5 transition-colors font-medium"
                     >
                       <Minimize2 className="w-4 h-4 text-slate-500 shrink-0" />
-                      <span>Keluar</span>
+                      <span>Exit fullscreen</span>
                     </button>
 
                     <div className="h-px bg-slate-100 my-1" />
@@ -1354,7 +1388,7 @@ export function Music() {
                             onClick={() => { setSleepTimer(null); setIsMenuOpen(false); setShowMenuTimerOptions(false); }}
                             className="w-full text-left pl-8 pr-4 py-1.5 text-[13px] text-red-600 hover:bg-red-50 transition-colors"
                           >
-                            Batalkan timer
+                            Cancel timer
                           </button>
                         )}
                       </div>
@@ -1362,7 +1396,7 @@ export function Music() {
 
                     <div className="h-px bg-slate-100 my-1" />
 
-                    {/* 3. Lirik */}
+                    {/* 3. Lyrics */}
                     <button
                       onClick={() => {
                         setShowFullLyrics(!showFullLyrics);
@@ -1372,27 +1406,10 @@ export function Music() {
                     >
                       <div className="flex items-center gap-2.5">
                         <ListMusic className="w-4 h-4 text-slate-500 shrink-0" />
-                        <span>Lirik</span>
+                        <span>Lyrics</span>
                       </div>
                       <span className={cn("text-xs font-medium transition-colors", showFullLyrics ? "text-emerald-600" : "text-slate-400")}>
-                        {showFullLyrics ? "Aktif" : "Mati"}
-                      </span>
-                    </button>
-
-                    {/* 4. Terjemahan */}
-                    <button
-                      onClick={() => {
-                        setShowTranslation(!showTranslation);
-                        setIsMenuOpen(false);
-                      }}
-                      className="w-full text-left px-3.5 py-2.5 text-[13.5px] text-slate-700 hover:bg-slate-100/70 flex items-center justify-between transition-colors"
-                    >
-                      <div className="flex items-center gap-2.5">
-                        <Languages className="w-4 h-4 text-slate-500 shrink-0" />
-                        <span>Terjemahan</span>
-                      </div>
-                      <span className={cn("text-xs font-medium transition-colors", showTranslation ? "text-emerald-600" : "text-slate-400")}>
-                        {showTranslation ? "Aktif" : "Mati"}
+                        {showFullLyrics ? "On" : "Off"}
                       </span>
                     </button>
                   </div>
@@ -1423,14 +1440,6 @@ export function Music() {
                       )}>
                         {lyrics[currentLyricIndex]?.text}
                       </p>
-                      {showTranslation && lyrics[currentLyricIndex]?.translation && (
-                        <p className={cn(
-                          "mt-0.5 text-[11px] font-medium text-center italic transition-colors duration-300",
-                          isDarkBg ? "text-white/80" : "text-slate-600"
-                        )}>
-                          {lyrics[currentLyricIndex]?.translation}
-                        </p>
-                      )}
                     </motion.div>
                   </AnimatePresence>
 
@@ -1474,10 +1483,10 @@ export function Music() {
                   }
                 }}
                 className="relative z-10 w-72 h-72 sm:w-96 sm:h-96 md:w-[420px] md:h-[420px] lg:w-[460px] lg:h-[460px] cursor-pointer group flex items-center justify-center transition-transform duration-300 active:scale-95 select-none"
-                title={playingTrack ? (isPlaying ? "Klik karakter untuk jeda" : "Klik karakter untuk memutar") : "Klik untuk memutar lagu"}
+                title={playingTrack ? (isBuffering ? "Buffering..." : isPlaying ? "Click character to pause" : "Click character to play") : "Click to play music"}
               >
                 {/* Subtle ambient light glow */}
-                <div className="absolute inset-4 rounded-full bg-white/40 filter blur-3xl opacity-70 pointer-events-none group-hover:scale-105 transition-transform duration-500" />
+                <div className="absolute inset-4 rounded-full bg-[radial-gradient(circle,rgba(255,255,255,0.45)_0%,transparent_70%)] opacity-80 pointer-events-none" />
 
                 {/* Character Images with bottom transparent gradient fade so it never looks cut off */}
                 <div 
@@ -1557,11 +1566,6 @@ export function Music() {
                           isCurrent ? "ring-2 ring-slate-900/10 shadow-[0_12px_36px_rgba(0,0,0,0.12)]" : ""
                         )}>
                           <span className="block leading-snug">{lyric.text}</span>
-                          {showTranslation && lyric.translation && (
-                            <span className="mt-1 text-xs font-medium text-slate-500 italic block">
-                              {lyric.translation}
-                            </span>
-                          )}
                         </span>
                       </div>
                     );
@@ -1570,15 +1574,24 @@ export function Music() {
               </div>
             ) : null}
 
+            {/* Subtle buffering indicator in Character Mode */}
+            {playingId && isBuffering && !showFullLyrics && (
+              <div className="absolute bottom-3 sm:bottom-5 z-30 pointer-events-none flex justify-center w-full animate-in fade-in duration-200">
+                <div className="w-9 h-9 rounded-full bg-white/80 backdrop-blur-md border border-white/80 shadow-md flex items-center justify-center text-slate-700" aria-label="Buffering">
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                </div>
+              </div>
+            )}
+
             {/* Choose song button when stopped */}
             {!playingId && !showFullLyrics && (
               <div className="absolute bottom-2 sm:bottom-4 z-30 pointer-events-none flex justify-center w-full animate-in fade-in duration-500">
                 <button
                   onClick={() => setIsPlaySearchOpen(true)}
-                  className="pointer-events-auto cursor-pointer px-5 py-2.5 sm:px-6 sm:py-3 rounded-full bg-white/85 hover:bg-white backdrop-blur-xl border border-white/80 shadow-[0_8px_30px_rgba(0,0,0,0.08)] text-slate-700 hover:text-slate-900 text-xs sm:text-sm font-semibold flex items-center gap-2.5 transition-all hover:scale-105 active:scale-95 group"
+                  className="pointer-events-auto cursor-pointer px-5 py-2.5 sm:px-6 sm:py-3 rounded-full bg-white/85 hover:bg-white backdrop-blur-md border border-white/80 shadow-[0_8px_30px_rgba(0,0,0,0.08)] text-slate-700 hover:text-slate-900 text-xs sm:text-sm font-semibold flex items-center gap-2.5 transition-all hover:scale-105 active:scale-95 group"
                 >
                   <MusicIcon className="w-4 h-4 text-slate-500 group-hover:text-slate-700" />
-                  <span>Pilih lagu untuk memulai ♪</span>
+                  <span>Choose a song to start ♪</span>
                 </button>
               </div>
             )}
@@ -1608,9 +1621,6 @@ export function Music() {
                         )}
                       >
                         <p className="leading-relaxed">{lyric.text}</p>
-                        {showTranslation && lyric.translation && (
-                          <p className="text-xs sm:text-sm text-slate-500 font-normal mt-1 italic">{lyric.translation}</p>
-                        )}
                       </div>
                     );
                   })}
@@ -1665,7 +1675,7 @@ export function Music() {
             {showFullLyrics ? (
               // Full Lyrics View (Scrollable / Centered list of current & surrounding lyrics)
               <>
-                {/* Translate Toggle Icon (Fixed) */}
+                {/* Lyric Color Toggle Icon (Fixed) */}
                 <div className="absolute top-4 right-4 z-50 flex items-center gap-4 pointer-events-auto">
                   <button
                     onClick={() => setInvertLyricColor(!invertLyricColor)}
@@ -1677,19 +1687,6 @@ export function Music() {
                   >
                     <img src="https://cdn-icons-png.flaticon.com/128/16167/16167362.png" alt="Color" className="w-5 h-5 brightness-0 opacity-80" />
                   </button>
-                  {!isIndoSong && (
-                    <button
-                      onClick={() => setShowTranslation(!showTranslation)}
-                      className={cn(
-                        "transition-opacity opacity-50 hover:opacity-100 outline-none",
-                        invertLyricColor ? (isDarkBg ? "text-slate-800" : "text-white/90") : (isDarkBg ? "text-white/90" : "text-slate-800"),
-                        showTranslation ? "opacity-100" : ""
-                      )}
-                      title="Translate Lyrics"
-                    >
-                      <img src="https://cdn-icons-png.flaticon.com/128/8933/8933942.png" alt="Translate" className="w-5 h-5 brightness-0 opacity-80" />
-                    </button>
-                  )}
                 </div>
                 
                 <div 
@@ -1720,34 +1717,6 @@ export function Music() {
                       )}>
                         {lyric.text}
                       </span>
-                      <AnimatePresence>
-                        {showTranslation && lyric.text && lyric.translation && (
-                          <motion.div 
-                            initial={{ opacity: 0, y: -5 }}
-                            animate={{ opacity: 1, y: 0 }}
-                            exit={{ opacity: 0, y: -5 }}
-                            transition={{ duration: 0.4 }}
-                            className={cn(
-                            "mt-1 text-[13px] sm:text-sm font-medium opacity-80",
-                            invertLyricColor ? (isDarkBg ? "text-slate-800" : "text-white/90") : (isDarkBg ? "text-white/90" : "text-slate-800")
-                          )}>
-                            {lyric.translation}
-                          </motion.div>
-                        )}
-                        {showTranslation && lyric.text && !lyric.translation && (
-                          <motion.div 
-                            initial={{ opacity: 0, y: -5 }}
-                            animate={{ opacity: 1, y: 0 }}
-                            exit={{ opacity: 0, y: -5 }}
-                            transition={{ duration: 0.4 }}
-                            className={cn(
-                            "mt-1 text-[12px] sm:text-[13px] font-medium italic opacity-50",
-                            invertLyricColor ? (isDarkBg ? "text-slate-800" : "text-white/90") : (isDarkBg ? "text-white/90" : "text-slate-800")
-                          )}>
-                            Translating...
-                          </motion.div>
-                        )}
-                      </AnimatePresence>
                     </div>
                   );
                 })}
@@ -1828,7 +1797,7 @@ export function Music() {
             <button
               onClick={handleRepeat}
               className="flex items-center justify-center transition-opacity hover:opacity-70 outline-none"
-              title={repeatMode === 0 ? "Mode putar biasa" : repeatMode === 1 ? "Ulangi Playlist" : "Ulangi Satu Lagu"}
+              title={repeatMode === 0 ? "Normal playback" : repeatMode === 1 ? "Repeat playlist" : "Repeat one song"}
             >
               {repeatMode === 2 ? (
                 <Repeat1 className="w-5 h-5 text-slate-800" />
@@ -1873,7 +1842,7 @@ export function Music() {
                       className="w-full text-left px-4 py-2.5 text-[14px] text-slate-700 hover:bg-slate-50 flex items-center gap-2.5 transition-colors font-medium"
                     >
                       <Maximize2 className="w-4 h-4 text-slate-500 shrink-0" />
-                      <span>Layar Penuh Karakter</span>
+                      <span>Fullscreen Character</span>
                     </button>
 
                     <div className="h-px bg-slate-100 my-1"></div>
@@ -1969,6 +1938,7 @@ export function Music() {
                 isAdmin={isAdmin} 
                 isCurrentTrack={playingId === track.id} 
                 isPlaying={isPlaying} 
+                isBuffering={playingId === track.id && isBuffering}
                 togglePlay={togglePlay} 
                 onEdit={(t: any) => setEditTrack(t)}
               />

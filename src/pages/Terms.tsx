@@ -1,10 +1,26 @@
 import { SEO } from "@/components/SEO";
+import { getActiveSiteOrigin } from "@/lib/siteUrl";
 import { PageTransition } from "@/components/PageTransition";
 
 export function Terms() {
+  const siteOrigin = getActiveSiteOrigin();
+  const termsStructuredData = {
+    "@context": "https://schema.org",
+    "@type": "WebPage",
+    name: "Terms of Service – Perspective of Fanra",
+    url: `${siteOrigin}/terms`,
+    description:
+      "Official Terms of Service for Perspective of Fanra, the personal portfolio website of Irfan Rizki Aditri.",
+  };
+
   return (
     <>
-      <SEO title="Terms of Service" description="Terms of Service for Irfan Rizki Aditri web applications." url={window.location.href} />
+      <SEO
+        title="Terms of Service"
+        description="Terms of Service for Perspective of Fanra – official portfolio website of Irfan Rizki Aditri (Fanra)."
+        keywords="Terms of Service, Perspective of Fanra, Irfan Rizki Aditri"
+        structuredData={termsStructuredData}
+      />
       <PageTransition>
       <div className="w-full max-w-3xl mx-auto py-16 px-4 sm:px-8">
         <div className="space-y-8 text-slate-800">

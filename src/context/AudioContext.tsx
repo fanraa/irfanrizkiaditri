@@ -1,10 +1,10 @@
-import React, { createContext, useContext, useState, useRef, useEffect, ReactNode, useMemo } from "react";
+import React, { createContext, useContext, useState, useRef, useEffect, ReactNode, useMemo, useCallback, useSyncExternalStore } from "react";
 import { motion } from "motion/react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { collection, getDocs, writeBatch, doc, updateDoc, increment, getDoc, setDoc, addDoc } from "firebase/firestore";
 import { db, auth } from "@/lib/firebase";
 import YouTube, { YouTubeEvent, YouTubePlayer } from "react-youtube";
-import {  Pause, Play, SkipBack, SkipForward, MoreVertical, Clock, X, ChevronUp, ChevronDown, ChevronRight, Volume2, Volume1, VolumeX, Shuffle, Repeat, Repeat1, ListMusic, Trash2, ListPlus, Languages, Copy, Check  } from "lucide-react";
+import {  Pause, Play, SkipBack, SkipForward, MoreVertical, Clock, X, ChevronUp, ChevronDown, ChevronRight, Volume2, Volume1, VolumeX, Shuffle, Repeat, Repeat1, ListMusic, Trash2, ListPlus, Copy, Check, Loader2  } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 import { cn } from "@/lib/utils";
 import { FastAverageColor } from "fast-average-color";
@@ -47,7 +47,6 @@ export interface Track {
 export interface LyricLine {
   time: number;
   text: string;
-  translation?: string;
 }
 
 export function parseLrc(lrc: string): LyricLine[] {
@@ -72,6 +71,7 @@ interface AudioContextType {
   loading: boolean;
   playingId: string | null;
   isPlaying: boolean;
+  isBuffering: boolean;
   currentTime: number;
   duration: number;
   isShuffled: boolean;
@@ -111,6 +111,104 @@ interface AudioContextType {
 
 const AudioContext = createContext<AudioContextType | undefined>(undefined);
 
+const YT_PLAYER_OPTS = {
+  height: '200',
+  width: '200',
+  playerVars: {
+    autoplay: 1,
+    controls: 0,
+    showinfo: 0,
+    rel: 0,
+    modestbranding: 1,
+    playsinline: 1,
+    iv_load_policy: 3,
+    disablekb: 1,
+    fs: 0,
+    vq: 'small',
+    origin: typeof window !== 'undefined' ? window.location.origin : undefined,
+  }
+};
+
+function formatPlaybackTime(time: number) {
+  if (isNaN(time) || time === 0) return "0:00";
+  const hours = Math.floor(time / 3600);
+  const mins = Math.floor((time % 3600) / 60);
+  const secs = Math.floor(time % 60);
+  if (hours > 0) {
+    return `${hours}:${mins.toString().padStart(2, "0")}:${secs.toString().padStart(2, "0")}`;
+  }
+  return `${mins}:${secs.toString().padStart(2, "0")}`;
+}
+
+const MemoizedYouTubePlayer = React.memo(function MemoizedYouTubePlayer({
+  videoId,
+  onReady,
+  onEnd,
+  onError,
+  onStateChange,
+}: {
+  videoId?: string;
+  onReady: (e: YouTubeEvent) => void;
+  onEnd: () => void;
+  onError: (e: YouTubeEvent) => void;
+  onStateChange: (e: YouTubeEvent) => void;
+}) {
+  return (
+    <div
+      className="fixed bottom-0 right-0 w-[200px] h-[200px] pointer-events-none select-none opacity-[0.002] z-[9990] overflow-hidden"
+      style={{ contain: "strict", transform: "translateZ(0)" }}
+      aria-hidden="true"
+    >
+      <YouTube
+        videoId={videoId}
+        opts={YT_PLAYER_OPTS}
+        iframeClassName="pointer-events-none"
+        onReady={onReady}
+        onEnd={onEnd}
+        onError={onError}
+        onStateChange={onStateChange}
+      />
+    </div>
+  );
+});
+
+function PlaybackTimeDisplay({
+  subscribe,
+  getSnapshot,
+  className,
+}: {
+  subscribe: (cb: () => void) => () => void;
+  getSnapshot: () => number;
+  className?: string;
+}) {
+  const time = useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
+  return <span className={className}>{formatPlaybackTime(time)}</span>;
+}
+
+function PlaybackSeekFill({
+  subscribe,
+  getSnapshot,
+  duration,
+  className,
+  showThumb,
+  thumbClassName,
+}: {
+  subscribe: (cb: () => void) => () => void;
+  getSnapshot: () => number;
+  duration: number;
+  className?: string;
+  showThumb?: boolean;
+  thumbClassName?: string;
+}) {
+  const time = useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
+  const pct = duration ? Math.min(100, Math.max(0, (time / duration) * 100)) : 0;
+  return (
+    <div className={className} style={{ width: `${pct}%` }}>
+      {showThumb && <div className={thumbClassName} />}
+    </div>
+  );
+}
+
 export function AudioProvider({ children }: { children: ReactNode }) {
   const authContext = useAuth();
   const isAdmin = authContext ? authContext.isAdmin : false;
@@ -136,34 +234,75 @@ export function AudioProvider({ children }: { children: ReactNode }) {
   }, [queue]);
   const getTrack = (id: string | null) => {
     if (!id) return undefined;
+    if (temporaryTrackRef.current?.id === id) return temporaryTrackRef.current;
     if (temporaryTrack?.id === id) return temporaryTrack;
-    const queuedTrack = queue.find(t => t.id === id) || queueRef.current.find(t => t.id === id);
+    const queuedTrack = queueRef.current.find(t => t.id === id) || queue.find(t => t.id === id);
     if (queuedTrack) return queuedTrack;
-    return tracks.find(t => t.id === id);
+    return tracksRef.current.find(t => t.id === id) || tracks.find(t => t.id === id);
   };
   const [isPlaying, setIsPlaying] = useState(false);
+  const [isBuffering, setIsBuffering] = useState(false);
   const isPlayingRef = useRef(false);
+  const isBufferingRef = useRef(false);
+  const intentionalPauseRef = useRef(false);
+  const lastProgressAtRef = useRef(Date.now());
+  const lastSeenTimeRef = useRef(0);
+  const lastNudgeAtRef = useRef(0);
+  const autoResumeTimestampsRef = useRef<number[]>([]);
   const playtimeAccumulatorRef = useRef(0);
 
   useEffect(() => {
     isPlayingRef.current = isPlaying;
   }, [isPlaying]);
+  useEffect(() => {
+    isBufferingRef.current = isBuffering;
+  }, [isBuffering]);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const ytPlayerRef = useRef<YouTubePlayer | null>(null);
-  const [currentTime, setCurrentTime] = useState(0);
+  const currentTimeRef = useRef(0);
+  const durationRef = useRef(0);
+  const timeListenersRef = useRef<Set<() => void>>(new Set());
+  const subscribeTime = useCallback((listener: () => void) => {
+    timeListenersRef.current.add(listener);
+    return () => {
+      timeListenersRef.current.delete(listener);
+    };
+  }, []);
+  const getCurrentTimeSnapshot = useCallback(() => currentTimeRef.current, []);
+  const updateCurrentTime = useCallback((nextTime: number) => {
+    if (Math.abs(nextTime - currentTimeRef.current) < 0.05 && nextTime !== 0) return;
+    currentTimeRef.current = nextTime;
+    timeListenersRef.current.forEach((listener) => listener());
+  }, []);
+
   const [duration, setDuration] = useState(0);
+  useEffect(() => {
+    durationRef.current = duration;
+  }, [duration]);
   const [isShuffled, setIsShuffled] = useState(false);
   const [shuffledTracks, setShuffledTracks] = useState<Track[]>([]);
   const [repeatMode, setRepeatMode] = useState(0);
   const [isInstrumental, setIsInstrumental] = useState(false);
   const [lyrics, setLyrics] = useState<LyricLine[]>([]);
+  const lyricsRef = useRef<LyricLine[]>([]);
+  useEffect(() => {
+    lyricsRef.current = lyrics;
+  }, [lyrics]);
   const [isIndoSong, setIsIndoSong] = useState(false);
   const [currentLyricIndex, setCurrentLyricIndex] = useState<number>(-1);
+  const currentLyricIndexRef = useRef<number>(-1);
+  useEffect(() => {
+    currentLyricIndexRef.current = currentLyricIndex;
+  }, [currentLyricIndex]);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   const [activeModalTab, setActiveModalTab] = useState<"details" | "queue">("details");
   const [nextMenuTrackId, setNextMenuTrackId] = useState<string | null>(null);
   const [isIdle, setIsIdle] = useState(false);
+  const isIdleRef = useRef(false);
+  useEffect(() => {
+    isIdleRef.current = isIdle;
+  }, [isIdle]);
   const [isPlayerMenuOpen, setIsPlayerMenuOpen] = useState(false);
   const [isScreenOff, setIsScreenOff] = useState(false);
   const [isCopied, setIsCopied] = useState(false);
@@ -172,20 +311,24 @@ export function AudioProvider({ children }: { children: ReactNode }) {
     description?: string, 
     lyrics?: string,
     isLoading: boolean, 
-    error?: string,
-    isTranslating?: boolean,
-    translatedDescription?: string,
-    isShowingTranslation?: boolean
+    error?: string
   }>({ isLoading: false });
 
   useEffect(() => {
+    const lenis = (window as any).lenis;
     if (isSongDetailOpen) {
       document.body.style.overflow = "hidden";
+      document.documentElement.style.overflow = "hidden";
+      lenis?.stop?.();
     } else {
       document.body.style.overflow = "";
+      document.documentElement.style.overflow = "";
+      lenis?.start?.();
     }
     return () => {
       document.body.style.overflow = "";
+      document.documentElement.style.overflow = "";
+      lenis?.start?.();
     };
   }, [isSongDetailOpen]);
   const wakeLockRef = useRef<any>(null);
@@ -310,25 +453,31 @@ export function AudioProvider({ children }: { children: ReactNode }) {
   }, [sleepTimerEnd]);
 
   useEffect(() => {
+    let lastActivityReset = 0;
     const handleUserActivity = () => {
-      setIsIdle(false);
+      const now = Date.now();
+      if (isIdleRef.current) {
+        isIdleRef.current = false;
+        setIsIdle(false);
+      }
+      if (now - lastActivityReset < 400 && idleTimeoutRef.current) {
+        return;
+      }
+      lastActivityReset = now;
       if (idleTimeoutRef.current) {
         clearTimeout(idleTimeoutRef.current);
       }
       idleTimeoutRef.current = setTimeout(() => {
+        isIdleRef.current = true;
         setIsIdle(true);
       }, 5000); // 5 seconds of inactivity
     };
 
     const handleGlobalKeyDown = (e: KeyboardEvent) => {
-      // Don't trigger shortcuts if user is typing in an input or textarea
       const target = e.target as HTMLElement;
       if (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable) {
         return;
       }
-      
-      // If a button is focused, Space or Enter triggers the button's native click.
-      // We shouldn't intercept Space here to avoid double-triggering or blocking the click.
       if (target.tagName === 'BUTTON' && (e.code === 'Space' || e.code === 'Enter')) {
         return;
       }
@@ -340,9 +489,6 @@ export function AudioProvider({ children }: { children: ReactNode }) {
             const currentTrack = temporaryTrackRef.current || queueRef.current.find(t => t.id === playingIdRef.current) || tracksRef.current.find(t => t.id === playingIdRef.current);
             if (currentTrack) {
               if (ytPlayerRef.current || audioRef.current) {
-                // If it's already playing, togglePlay will pause it, and vice versa.
-                // Wait, togglePlay will play/pause properly. We need to know if it's currently playing to know whether to call pausePlayer or playPlayer, or simply use togglePlay.
-                // Let's call the same toggle logic:
                 if (audioRef.current && !audioRef.current.paused) {
                   pausePlayer();
                 } else if (ytPlayerRef.current && ytPlayerRef.current.getPlayerState && ytPlayerRef.current.getPlayerState() === YouTube.PlayerState.PLAYING) {
@@ -364,21 +510,21 @@ export function AudioProvider({ children }: { children: ReactNode }) {
           break;
         case 'Escape':
           e.preventDefault();
+          isIdleRef.current = true;
           setIsIdle(true);
           setIsPlayerMenuOpen(false);
           break;
       }
     };
 
-    // Initial setup
     handleUserActivity();
 
-    window.addEventListener('mousemove', handleUserActivity);
-    window.addEventListener('scroll', handleUserActivity);
-    window.addEventListener('click', handleUserActivity);
+    window.addEventListener('mousemove', handleUserActivity, { passive: true });
+    window.addEventListener('scroll', handleUserActivity, { passive: true });
+    window.addEventListener('click', handleUserActivity, { passive: true });
     window.addEventListener('keydown', handleUserActivity);
     window.addEventListener('keydown', handleGlobalKeyDown);
-    window.addEventListener('touchstart', handleUserActivity);
+    window.addEventListener('touchstart', handleUserActivity, { passive: true });
 
     return () => {
       if (idleTimeoutRef.current) clearTimeout(idleTimeoutRef.current);
@@ -497,88 +643,39 @@ export function AudioProvider({ children }: { children: ReactNode }) {
       }
     };
     fetchLyrics();
-  }, [playingId, tracks]);
-  useEffect(() => {
-    if (!lyrics || lyrics.length === 0 || isIndoSong || !playingId) return;
-    
-    // Check if we need to translate (e.g. if we don't have translations or language changed)
-    const fullText = lyrics.map(l => l.text).join('\n');
-    if (!fullText.trim()) return;
-    
-    const cacheKey = `lyric_trans_${playingId}_id`;
-    const cachedTrans = localStorage.getItem(cacheKey);
-    
-    if (cachedTrans) {
-      try {
-        const translatedLines = JSON.parse(cachedTrans);
-        setLyrics(prev => prev.map((l, i) => ({
-          ...l,
-          translation: translatedLines[i] || undefined
-        })));
-        return;
-      } catch (e) {
-        console.error("Cache parsing error", e);
-      }
-    }
-    
-    // Need to fetch
-    // First clear existing translations
-    setLyrics(prev => prev.map(l => ({ ...l, translation: undefined })));
-    
-    const translateUrl = `/api/translate`;
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 12000);
-    fetch(translateUrl, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify({ text: fullText, targetLanguage: "id" }),
-      signal: controller.signal
-    })
-      .then(res => {
-         clearTimeout(timeoutId);
-         if (!res.ok) throw new Error("Translation failed");
-         return res.json();
-      })
-      .then(transData => {
-        if (transData && transData[0]) {
-          const translatedFullText = transData[0].map((item: any) => item[0]).join('');
-          const translatedLines = translatedFullText.split('\n');
-          
-          localStorage.setItem(cacheKey, JSON.stringify(translatedLines));
-          
-          setLyrics(prev => {
-            return prev.map((l, i) => ({
-              ...l,
-              translation: translatedLines[i] || undefined
-            }));
-          });
-        }
-      })
-      .catch(err => console.error("Translation error", err));
-  }, [playingId, isIndoSong]);
+  }, [playingId]);
 
-  useEffect(() => {
-    if (lyrics.length === 0) {
-      setCurrentLyricIndex(-1);
+  const syncLyricIndex = useCallback((time: number) => {
+    const activeLyrics = lyricsRef.current;
+    if (activeLyrics.length === 0) {
+      if (currentLyricIndexRef.current !== -1) {
+        currentLyricIndexRef.current = -1;
+        setCurrentLyricIndex(-1);
+      }
       return;
     }
-    const currentTrack = getTrack(playingId);
+    const currentTrack = getTrack(playingIdRef.current);
     let offset = 0;
     if (currentTrack && currentTrack.title?.toLowerCase().includes("mirror") && currentTrack.artist?.toLowerCase().includes("timberlake")) {
       offset = -5.25;
     }
     let newIndex = -1;
-    for (let i = 0; i < lyrics.length; i++) {
-      if (lyrics[i].time <= currentTime + offset + 0.1) {
+    for (let i = 0; i < activeLyrics.length; i++) {
+      if (activeLyrics[i].time <= time + offset + 0.1) {
         newIndex = i;
       } else {
         break;
       }
     }
-    setCurrentLyricIndex(newIndex);
-  }, [currentTime, lyrics, playingId, tracks]);
+    if (newIndex !== currentLyricIndexRef.current) {
+      currentLyricIndexRef.current = newIndex;
+      setCurrentLyricIndex(newIndex);
+    }
+  }, []);
+
+  useEffect(() => {
+    syncLyricIndex(currentTimeRef.current);
+  }, [lyrics, playingId, syncLyricIndex]);
 
   useEffect(() => {
     if (!playingId) {
@@ -599,79 +696,155 @@ export function AudioProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     let interval: NodeJS.Timeout;
-    if (playingId) {
+    if (playingId && (isPlaying || isBuffering)) {
       interval = setInterval(() => {
+        const now = Date.now();
         if (ytPlayerRef.current) {
           try {
             const time = ytPlayerRef.current.getCurrentTime();
             const dur = ytPlayerRef.current.getDuration();
-            if (time !== undefined) setCurrentTime(time);
-            if (dur !== undefined && dur > 0) setDuration(dur);
+            if (typeof time === 'number' && !isNaN(time)) {
+              if (Math.abs(time - lastSeenTimeRef.current) > 0.05) {
+                lastSeenTimeRef.current = time;
+                lastProgressAtRef.current = now;
+                if (isBufferingRef.current) {
+                  setIsBuffering(false);
+                }
+              }
+              updateCurrentTime(time);
+              syncLyricIndex(time);
+            }
+            if (typeof dur === 'number' && dur > 0 && Math.abs(dur - durationRef.current) > 0.5) {
+              durationRef.current = dur;
+              setDuration(dur);
+            }
+
+            if (isPlayingRef.current && !intentionalPauseRef.current) {
+              const playerState = ytPlayerRef.current.getPlayerState?.();
+              const stalledMs = now - lastProgressAtRef.current;
+
+              if (playerState === 3 || stalledMs > 1800) {
+                if (!isBufferingRef.current) {
+                  setIsBuffering(true);
+                }
+              }
+
+              if (playerState === 2) {
+                autoResumeTimestampsRef.current = autoResumeTimestampsRef.current.filter(ts => now - ts < 10000);
+                if (autoResumeTimestampsRef.current.length < 5 && now - lastNudgeAtRef.current > 600) {
+                  autoResumeTimestampsRef.current.push(now);
+                  lastNudgeAtRef.current = now;
+                  ytPlayerRef.current.playVideo();
+                }
+              } else if (stalledMs > 4500 && stalledMs <= 7500 && now - lastNudgeAtRef.current > 3000) {
+                lastNudgeAtRef.current = now;
+                ytPlayerRef.current.playVideo();
+              } else if (stalledMs > 7500 && now - lastNudgeAtRef.current > 5000) {
+                lastNudgeAtRef.current = now;
+                lastProgressAtRef.current = now;
+                ytPlayerRef.current.seekTo(currentTimeRef.current, true);
+                ytPlayerRef.current.playVideo();
+              }
+            }
           } catch (e) {}
         } else if (audioRef.current) {
-          setCurrentTime(audioRef.current.currentTime);
-          setDuration(audioRef.current.duration || 0);
+          const time = audioRef.current.currentTime;
+          const dur = audioRef.current.duration || 0;
+          if (Math.abs(time - lastSeenTimeRef.current) > 0.05) {
+            lastSeenTimeRef.current = time;
+            lastProgressAtRef.current = now;
+            if (isBufferingRef.current) {
+              setIsBuffering(false);
+            }
+          }
+          updateCurrentTime(time);
+          syncLyricIndex(time);
+          if (dur > 0 && Math.abs(dur - durationRef.current) > 0.5) {
+            durationRef.current = dur;
+            setDuration(dur);
+          }
         }
         
-        if (isPlayingRef.current) {
-           playtimeAccumulatorRef.current += 0.15;
-           if (playtimeAccumulatorRef.current >= 10) {
-              const secondsToAdd = Math.floor(playtimeAccumulatorRef.current);
-              playtimeAccumulatorRef.current -= secondsToAdd;
+        if (isPlayingRef.current && !isBufferingRef.current) {
+          playtimeAccumulatorRef.current += 0.25;
+          if (playtimeAccumulatorRef.current >= 10) {
+            const secondsToAdd = Math.floor(playtimeAccumulatorRef.current);
+            playtimeAccumulatorRef.current -= secondsToAdd;
+            
+            if (!temporaryTrackRef.current?.id) {
+              updateDoc(doc(db, "music_playlist", playingId), {
+                totalTimePlayed: increment(secondsToAdd)
+              }).catch(() => {});
               
-              if (!temporaryTrackRef.current?.id) {
-                 updateDoc(doc(db, "music_playlist", playingId), {
-                    totalTimePlayed: increment(secondsToAdd)
-                 }).catch(() => {});
-                 
-                 setTracks(prev => prev.map(t => t.id === playingId ? { ...t, totalTimePlayed: (t.totalTimePlayed || 0) + secondsToAdd } : t));
-              }
-           }
+              tracksRef.current = tracksRef.current.map(t =>
+                t.id === playingId ? { ...t, totalTimePlayed: (t.totalTimePlayed || 0) + secondsToAdd } : t
+              );
+            }
+          }
         }
-      }, 150);
+      }, 250);
     }
     return () => {
       if (interval) clearInterval(interval);
     };
-  }, [playingId]);
+  }, [playingId, isPlaying, isBuffering, updateCurrentTime, syncLyricIndex]);
+
+  useEffect(() => {
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === "visible" && isPlayingRef.current && !intentionalPauseRef.current) {
+        const active = getTrack(playingIdRef.current);
+        if (active?.youtubeId && ytPlayerRef.current) {
+          try {
+            const state = ytPlayerRef.current.getPlayerState?.();
+            if (state === 2 || state === 5 || state === -1) {
+              setIsBuffering(true);
+              ytPlayerRef.current.playVideo();
+            }
+          } catch (e) {}
+        }
+      }
+    };
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    return () => document.removeEventListener("visibilitychange", handleVisibilityChange);
+  }, []);
 
   const [dominantColors, setDominantColors] = useState<string[]>([]);
 
+  const playingTrack = getTrack(playingId);
+  const trackCover = playingTrack?.coverUrl || playingTrack?.cover || playingTrack?.image;
+  const trackTitle = playingTrack?.title || playingTrack?.name || "Unknown Track";
+  const trackArtist = playingTrack?.artist || "Unknown Artist";
+
   useEffect(() => {
-    if (!playingId) {
+    if (!playingId || !trackCover) {
       setDominantColors([]);
       return;
     }
-    const track = getTrack(playingId);
-    const coverUrl = track?.coverUrl || track?.cover || track?.image;
-    
-    if (coverUrl) {
-      const img = new Image();
-      img.crossOrigin = "Anonymous";
-      img.src = coverUrl;
-      img.onload = async () => {
-        try {
-          const fac = new FastAverageColor();
-          const color1 = await fac.getColorAsync(img, { height: Math.max(1, Math.floor(img.height / 2)) });
-          const color2 = await fac.getColorAsync(img, { top: Math.floor(img.height / 2), height: Math.max(1, Math.ceil(img.height / 2)) });
-          
-          setDominantColors([
-            color1.rgb,
-            color2.rgb
-          ]);
-          fac.destroy();
-        } catch (e) {
-          console.error("Failed to extract color palette", e);
-          setDominantColors([]);
+    let cancelled = false;
+    const img = new Image();
+    img.crossOrigin = "Anonymous";
+    img.src = trackCover;
+    img.onload = async () => {
+      if (cancelled) return;
+      try {
+        const fac = new FastAverageColor();
+        const color1 = await fac.getColorAsync(img, { height: Math.max(1, Math.floor(img.height / 2)) });
+        const color2 = await fac.getColorAsync(img, { top: Math.floor(img.height / 2), height: Math.max(1, Math.ceil(img.height / 2)) });
+        if (!cancelled) {
+          setDominantColors([color1.rgb, color2.rgb]);
         }
-      };
-      img.onerror = () => {
-        setDominantColors([]);
-      };
-    } else {
-      setDominantColors([]);
-    }
-  }, [playingId, tracks, temporaryTrack, queue]);
+        fac.destroy();
+      } catch (e) {
+        if (!cancelled) setDominantColors([]);
+      }
+    };
+    img.onerror = () => {
+      if (!cancelled) setDominantColors([]);
+    };
+    return () => {
+      cancelled = true;
+    };
+  }, [playingId, trackCover]);
 
   const showToast = (msg: string) => {
     setToastMessage(msg);
@@ -684,15 +857,16 @@ export function AudioProvider({ children }: { children: ReactNode }) {
     if (!currentPlayingId || currentTracks.length === 0) return;
     
     // If we're more than 3 seconds in, just restart the song
-    if (currentTime > 3) {
+    if (currentTimeRef.current > 3) {
       if (ytPlayerRef.current) {
         ytPlayerRef.current.seekTo(0, true);
-        if (isPlaying) ytPlayerRef.current.playVideo();
+        if (isPlayingRef.current) ytPlayerRef.current.playVideo();
       } else if (audioRef.current) {
         audioRef.current.currentTime = 0;
-        if (isPlaying) audioRef.current.play();
+        if (isPlayingRef.current) audioRef.current.play();
       }
-      setCurrentTime(0);
+      updateCurrentTime(0);
+      syncLyricIndex(0);
       return;
     }
 
@@ -718,6 +892,7 @@ export function AudioProvider({ children }: { children: ReactNode }) {
 
     if (!currentPlayingId) return;
     if (repeatModeRef.current === 2) {
+      intentionalPauseRef.current = false;
       if (ytPlayerRef.current) {
         ytPlayerRef.current.seekTo(0, true);
         ytPlayerRef.current.playVideo();
@@ -725,7 +900,8 @@ export function AudioProvider({ children }: { children: ReactNode }) {
         audioRef.current.currentTime = 0;
         audioRef.current.play();
       }
-      setCurrentTime(0);
+      updateCurrentTime(0);
+      syncLyricIndex(0);
       setIsPlaying(true);
       return;
     }
@@ -734,9 +910,11 @@ export function AudioProvider({ children }: { children: ReactNode }) {
       const currentIndex = list.findIndex(t => t.id === currentPlayingId);
       if (currentIndex !== -1) {
         if (repeatModeRef.current === 0 && currentIndex + 1 >= list.length) {
+          intentionalPauseRef.current = true;
           setPlayingId(null);
           setIsPlaying(false);
-          setCurrentTime(0);
+          setIsBuffering(false);
+          updateCurrentTime(0);
           return;
         }
         const nextIndex = currentIndex + 1 < list.length ? currentIndex + 1 : 0;
@@ -749,9 +927,11 @@ export function AudioProvider({ children }: { children: ReactNode }) {
     const currentIndex = currentTracks.findIndex(t => t.id === currentPlayingId);
     if (currentIndex !== -1) {
       if (repeatModeRef.current === 0 && currentIndex + 1 >= currentTracks.length) {
+        intentionalPauseRef.current = true;
         setPlayingId(null);
         setIsPlaying(false);
-        setCurrentTime(0);
+        setIsBuffering(false);
+        updateCurrentTime(0);
         return;
       }
       const nextIndex = currentIndex + 1 < currentTracks.length ? currentIndex + 1 : 0;
@@ -782,20 +962,26 @@ export function AudioProvider({ children }: { children: ReactNode }) {
               };
               playTemporaryTrack(track as any);
             } else {
+              intentionalPauseRef.current = true;
               setPlayingId(null);
               setIsPlaying(false);
-              setCurrentTime(0);
+              setIsBuffering(false);
+              updateCurrentTime(0);
             }
           })
           .catch(() => {
+            intentionalPauseRef.current = true;
             setPlayingId(null);
             setIsPlaying(false);
-            setCurrentTime(0);
+            setIsBuffering(false);
+            updateCurrentTime(0);
           });
       } else {
+        intentionalPauseRef.current = true;
         setPlayingId(null);
         setIsPlaying(false);
-        setCurrentTime(0);
+        setIsBuffering(false);
+        updateCurrentTime(0);
       }
     }
   };
@@ -818,55 +1004,73 @@ export function AudioProvider({ children }: { children: ReactNode }) {
 
   const togglePlay = (track: Track, forcePlay = false) => {
     const audioUrl = track.url || track.src || track.audio;
-    if (playingId === track.id && !forcePlay) {
-      if (isPlaying) {
+    if (playingIdRef.current === track.id && !forcePlay) {
+      if (isPlayingRef.current) {
+        intentionalPauseRef.current = true;
         if (track.youtubeId && ytPlayerRef.current) {
-          ytPlayerRef.current.pauseVideo();
+          try { ytPlayerRef.current.pauseVideo(); } catch (e) {}
         } else {
           audioRef.current?.pause();
         }
         setIsPlaying(false);
+        setIsBuffering(false);
       } else {
+        intentionalPauseRef.current = false;
+        lastProgressAtRef.current = Date.now();
+        autoResumeTimestampsRef.current = [];
+        setIsBuffering(true);
         if (track.youtubeId && ytPlayerRef.current) {
-          ytPlayerRef.current.playVideo();
+          try { ytPlayerRef.current.playVideo(); } catch (e) {}
         } else {
-          audioRef.current?.play();
+          audioRef.current?.play().catch(() => setIsBuffering(false));
         }
         setIsPlaying(true);
       }
     } else {
-      setCurrentTime(0);
+      intentionalPauseRef.current = false;
+      lastProgressAtRef.current = Date.now();
+      lastSeenTimeRef.current = 0;
+      autoResumeTimestampsRef.current = [];
+      setIsBuffering(true);
+      updateCurrentTime(0);
+      durationRef.current = 0;
       setDuration(0);
       if (audioRef.current) {
         audioRef.current.pause();
       }
-      if (ytPlayerRef.current) {
-        try {
-          ytPlayerRef.current.pauseVideo();
-        } catch (e) {}
-      }
       if (!track.youtubeId && audioUrl) {
+        if (ytPlayerRef.current) {
+          try { ytPlayerRef.current.pauseVideo(); } catch (e) {}
+        }
         const audio = new Audio(audioUrl);
-        audio.play().catch(e => console.error("Audio playback error", e));
+        audio.volume = isMutedRef.current ? 0 : volumeRef.current / 100;
+        audio.onwaiting = () => setIsBuffering(true);
+        audio.onplaying = () => {
+          lastProgressAtRef.current = Date.now();
+          setIsBuffering(false);
+        };
+        audio.oncanplay = () => setIsBuffering(false);
+        audio.onerror = () => setIsBuffering(false);
+        audio.play().catch(e => {
+          console.error("Audio playback error", e);
+          setIsBuffering(false);
+        });
         audioRef.current = audio;
         audio.onended = playNext;
-        audio.ontimeupdate = () => {
-          setCurrentTime(audio.currentTime);
-          setDuration(audio.duration || 0);
-        };
       }
       setPlayingId(track.id);
       setIsPlaying(true);
       
-      // Update play count in Firestore
-      if (track.id && !temporaryTrack?.id) {
-         try {
-            updateDoc(doc(db, "music_playlist", track.id), {
-               playCount: increment(1)
-            }).catch(() => {});
-            
-            setTracks(prev => prev.map(t => t.id === track.id ? { ...t, playCount: (t.playCount || 0) + 1 } : t));
-         } catch (e) {}
+      // Update play count in Firestore without forcing full playlist re-render
+      if (track.id && !temporaryTrackRef.current?.id) {
+        try {
+          updateDoc(doc(db, "music_playlist", track.id), {
+            playCount: increment(1)
+          }).catch(() => {});
+          tracksRef.current = tracksRef.current.map(t =>
+            t.id === track.id ? { ...t, playCount: (t.playCount || 0) + 1 } : t
+          );
+        } catch (e) {}
       }
     }
   };
@@ -974,18 +1178,19 @@ const fetchSongDetailForTrack = async (trackId: string | null, forceRegenerate: 
 
 
   const pausePlayer = () => {
-    if (isPlaying) {
-      setIsPlaying(false);
-      if (ytPlayerRef.current) {
-        ytPlayerRef.current.pauseVideo();
-      }
-      if (audioRef.current) {
-        audioRef.current.pause();
-      }
+    intentionalPauseRef.current = true;
+    setIsPlaying(false);
+    setIsBuffering(false);
+    if (ytPlayerRef.current) {
+      try { ytPlayerRef.current.pauseVideo(); } catch (e) {}
+    }
+    if (audioRef.current) {
+      audioRef.current.pause();
     }
   };
 
   const closePlayer = () => {
+    intentionalPauseRef.current = true;
     if (audioRef.current) {
       audioRef.current.pause();
     }
@@ -993,10 +1198,13 @@ const fetchSongDetailForTrack = async (trackId: string | null, forceRegenerate: 
       try {
         ytPlayerRef.current.pauseVideo();
       } catch (e) {}
+      ytPlayerRef.current = null;
     }
     setPlayingId(null);
     setIsPlaying(false);
-    setCurrentTime(0);
+    setIsBuffering(false);
+    updateCurrentTime(0);
+    durationRef.current = 0;
     setDuration(0);
   };
 
@@ -1034,15 +1242,22 @@ const fetchSongDetailForTrack = async (trackId: string | null, forceRegenerate: 
   };
 
   const handleSeek = (percent: number) => {
-    if (!duration) return;
-    const seekTime = percent * duration;
-    const currentTrack = getTrack(playingId);
+    const dur = durationRef.current;
+    if (!dur) return;
+    const seekTime = percent * dur;
+    lastProgressAtRef.current = Date.now();
+    lastSeenTimeRef.current = seekTime;
+    const currentTrack = getTrack(playingIdRef.current);
     if (ytPlayerRef.current && currentTrack?.youtubeId) {
+      if (isPlayingRef.current && !intentionalPauseRef.current) {
+        setIsBuffering(true);
+      }
       ytPlayerRef.current.seekTo(seekTime, true);
     } else if (audioRef.current) {
       audioRef.current.currentTime = seekTime;
     }
-    setCurrentTime(seekTime);
+    updateCurrentTime(seekTime);
+    syncLyricIndex(seekTime);
   };
 
   useEffect(() => {
@@ -1050,19 +1265,21 @@ const fetchSongDetailForTrack = async (trackId: string | null, forceRegenerate: 
       const currentTrack = getTrack(playingId);
       if (currentTrack) {
         navigator.mediaSession.metadata = new MediaMetadata({
-          title: currentTrack.title || currentTrack.name || "Unknown Title",
-          artist: currentTrack.artist || "Unknown Artist",
+          title: trackTitle,
+          artist: trackArtist,
           album: "My Playlist",
-          artwork: currentTrack.coverUrl ? [
-            { src: currentTrack.coverUrl, sizes: '512x512', type: 'image/jpeg' }
+          artwork: trackCover ? [
+            { src: trackCover, sizes: '512x512', type: 'image/jpeg' }
           ] : []
         });
       }
 
       navigator.mediaSession.setActionHandler('play', () => {
-        if (currentTrack) {
-          if (ytPlayerRef.current && currentTrack.youtubeId) {
-            ytPlayerRef.current.playVideo();
+        const active = getTrack(playingIdRef.current);
+        if (active) {
+          intentionalPauseRef.current = false;
+          if (ytPlayerRef.current && active.youtubeId) {
+            try { ytPlayerRef.current.playVideo(); } catch (e) {}
           } else if (audioRef.current) {
             audioRef.current.play();
           }
@@ -1073,102 +1290,171 @@ const fetchSongDetailForTrack = async (trackId: string | null, forceRegenerate: 
       navigator.mediaSession.setActionHandler('previoustrack', playPrevious);
       navigator.mediaSession.setActionHandler('nexttrack', playNext);
       navigator.mediaSession.setActionHandler('seekto', (details) => {
-        if (details.seekTime && duration) {
-          handleSeek(details.seekTime / duration);
+        if (details.seekTime && durationRef.current) {
+          handleSeek(details.seekTime / durationRef.current);
         }
       });
     }
-  }, [playingId, tracks, temporaryTrack, duration, isPlaying]);
+  }, [playingId, trackTitle, trackArtist, trackCover]);
 
-  const formatTime = (time: number) => {
-    if (isNaN(time) || time === 0) return "0:00";
-    const hours = Math.floor(time / 3600);
-    const mins = Math.floor((time % 3600) / 60);
-    const secs = Math.floor(time % 60);
-    if (hours > 0) {
-      return `${hours}:${mins.toString().padStart(2, "0")}:${secs.toString().padStart(2, "0")}`;
+  const playNextRef = useRef(playNext);
+  playNextRef.current = playNext;
+
+  const handleYouTubeReady = useCallback((e: YouTubeEvent) => {
+    ytPlayerRef.current = e.target;
+    try {
+      e.target.setVolume(isMutedRef.current ? 0 : volumeRef.current);
+      e.target.setPlaybackQuality?.('small');
+      if (!intentionalPauseRef.current) {
+        lastProgressAtRef.current = Date.now();
+        e.target.playVideo();
+      }
+    } catch (err) {}
+  }, []);
+
+  const handleYouTubeEnd = useCallback(() => {
+    setIsBuffering(false);
+    playNextRef.current();
+  }, []);
+
+  const handleYouTubeError = useCallback((e: YouTubeEvent) => {
+    console.error("YouTube Error", e);
+    setPlayingId(null);
+    setIsPlaying(false);
+    setIsBuffering(false);
+  }, []);
+
+  const handleYouTubeStateChange = useCallback((e: YouTubeEvent) => {
+    const active = getTrack(playingIdRef.current);
+    if (!active?.youtubeId) return;
+
+    const state = e.data;
+    if (state === 1) {
+      intentionalPauseRef.current = false;
+      lastProgressAtRef.current = Date.now();
+      setIsPlaying(true);
+      setIsBuffering(false);
+      try {
+        e.target.setPlaybackQuality?.('small');
+        const dur = e.target.getDuration();
+        if (typeof dur === 'number' && dur > 0 && Math.abs(dur - durationRef.current) > 0.5) {
+          durationRef.current = dur;
+          setDuration(dur);
+        }
+      } catch (err) {}
+    } else if (state === 3 || (state === -1 && isPlayingRef.current && !intentionalPauseRef.current)) {
+      if (!intentionalPauseRef.current && isPlayingRef.current) {
+        setIsBuffering(true);
+      }
+    } else if (state === 2) {
+      if (intentionalPauseRef.current || !isPlayingRef.current) {
+        setIsBuffering(false);
+      } else {
+        // Unexpected pause triggered by browser occlusion/scroll/media focus shift — auto-recover
+        const now = Date.now();
+        autoResumeTimestampsRef.current = autoResumeTimestampsRef.current.filter(ts => now - ts < 10000);
+        if (autoResumeTimestampsRef.current.length < 5) {
+          autoResumeTimestampsRef.current.push(now);
+          setIsBuffering(true);
+          setTimeout(() => {
+            if (!intentionalPauseRef.current && isPlayingRef.current) {
+              try { e.target.playVideo(); } catch (err) {}
+            }
+          }, 120);
+        } else {
+          setIsBuffering(false);
+          setIsPlaying(false);
+        }
+      }
+    } else if (state === 5 && isPlayingRef.current && !intentionalPauseRef.current) {
+      try { e.target.playVideo(); } catch (err) {}
+    } else if (state === 0) {
+      setIsBuffering(false);
     }
-    return `${mins}:${secs.toString().padStart(2, "0")}`;
-  };
+  }, []);
 
-  const playingTrack = getTrack(playingId);
-  const trackCover = playingTrack?.coverUrl || playingTrack?.cover || playingTrack?.image;
-  const trackTitle = playingTrack?.title || playingTrack?.name || "Unknown Track";
-  const trackArtist = playingTrack?.artist || "Unknown Artist";
+  const activeYouTubeId = useMemo(
+    () => extractYouTubeId(playingTrack?.youtubeId),
+    [playingTrack?.youtubeId]
+  );
+
+  const contextValue = useMemo<AudioContextType>(() => ({
+    tracks,
+    loading,
+    playingId,
+    isPlaying,
+    isBuffering,
+    currentTime: 0,
+    duration,
+    isShuffled,
+    repeatMode,
+    isInstrumental,
+    lyrics,
+    currentLyricIndex,
+    toastMessage,
+    dominantColors,
+    sleepTimerEnd,
+    isIndoSong,
+    setPlayingId,
+    togglePlay,
+    playNext,
+    playPrevious,
+    handleShuffle,
+    handleRepeat,
+    handleSeek,
+    closePlayer,
+    pausePlayer,
+    setSleepTimer,
+    updateTracksOrder,
+    playTemporaryTrack,
+    addToQueue,
+    queue,
+    removeFromQueue,
+    moveQueueItem,
+    clearQueue,
+    volume,
+    isMuted,
+    setVolume,
+    toggleMute,
+    isCharacterMode,
+    setIsCharacterMode,
+    temporaryTrack,
+  }), [
+    tracks,
+    loading,
+    playingId,
+    isPlaying,
+    isBuffering,
+    duration,
+    isShuffled,
+    repeatMode,
+    isInstrumental,
+    lyrics,
+    currentLyricIndex,
+    toastMessage,
+    dominantColors,
+    sleepTimerEnd,
+    isIndoSong,
+    queue,
+    volume,
+    isMuted,
+    isCharacterMode,
+    temporaryTrack,
+  ]);
+
+  const shouldMarqueeHeader = (trackTitle.length + trackArtist.length) > 22;
 
   return (
-    <AudioContext.Provider
-      value={{
-        tracks,
-        loading,
-        playingId,
-        isPlaying,
-        currentTime,
-        duration,
-        isShuffled,
-        repeatMode,
-        isInstrumental,
-        lyrics,
-        currentLyricIndex,
-        toastMessage,
-        dominantColors,
-        sleepTimerEnd,
-        isIndoSong,
-        setPlayingId,
-        togglePlay,
-        playNext,
-        playPrevious,
-        handleShuffle,
-        handleRepeat,
-        handleSeek,
-        closePlayer,
-        pausePlayer,
-        setSleepTimer,
-        updateTracksOrder,
-        playTemporaryTrack,
-        addToQueue,
-        queue,
-        removeFromQueue,
-        moveQueueItem,
-        clearQueue,
-        volume,
-        isMuted,
-        setVolume,
-        toggleMute,
-        isCharacterMode,
-        setIsCharacterMode,
-        temporaryTrack,
-      }}
-    >
+    <AudioContext.Provider value={contextValue}>
       {/* Hidden YouTube Player for Audio */}
-      {playingTrack?.youtubeId && (
-        <div className="fixed top-0 left-0 w-[200px] h-[200px] pointer-events-none opacity-[0.01] z-0 overflow-hidden" aria-hidden="true">
-          <YouTube 
-            videoId={extractYouTubeId(playingTrack.youtubeId)}
-            opts={{
-              height: '200',
-              width: '200',
-              playerVars: {
-                autoplay: 1,
-                controls: 0,
-                showinfo: 0,
-                rel: 0,
-                modestbranding: 1,
-                playsinline: 1
-              }
-            }}
-            onReady={(e: YouTubeEvent) => {
-              ytPlayerRef.current = e.target;
-              e.target.setVolume(isMuted ? 0 : volume);
-              e.target.playVideo();
-            }}
-            onEnd={playNext}
-            onError={(e: YouTubeEvent) => {
-              console.error("YouTube Error", e);
-              setPlayingId(null);
-            }}
-          />
-        </div>
+      {activeYouTubeId && (
+        <MemoizedYouTubePlayer
+          videoId={activeYouTubeId}
+          onReady={handleYouTubeReady}
+          onEnd={handleYouTubeEnd}
+          onError={handleYouTubeError}
+          onStateChange={handleYouTubeStateChange}
+        />
       )}
       
       {children}
@@ -1179,7 +1465,7 @@ const fetchSongDetailForTrack = async (trackId: string | null, forceRegenerate: 
           {/* Collapsed Player Bar at Bottom */}
           <div 
             className={cn(
-              "fixed bottom-0 left-0 right-0 h-[64px] bg-white/85 backdrop-blur-3xl shadow-[0_-8px_30px_rgba(0,0,0,0.08)] transition-transform duration-300 ease-out border-t border-slate-200/60 z-[40] flex items-center px-3 sm:px-6",
+              "fixed bottom-0 left-0 right-0 h-[64px] bg-white/92 backdrop-blur-md md:rounded-t-[20px] shadow-[0_-6px_24px_rgba(0,0,0,0.06)] transition-transform duration-300 ease-out border-t border-slate-200/60 z-[40] flex items-center px-3 sm:px-6",
               (isIdle || isSongDetailOpen || isCharacterMode) ? "translate-y-full pointer-events-none" : "translate-y-0"
             )}
           >
@@ -1208,9 +1494,11 @@ const fetchSongDetailForTrack = async (trackId: string | null, forceRegenerate: 
 
               {/* Center: Playback Controls & Seekbar */}
               <div className="flex-1 min-w-0 flex items-center justify-center gap-3 pointer-events-auto">
-                <span className="text-[10px] text-slate-500 font-medium w-8 text-right shrink-0 hidden sm:block">
-                  {formatTime(currentTime)}
-                </span>
+                <PlaybackTimeDisplay
+                  subscribe={subscribeTime}
+                  getSnapshot={getCurrentTimeSnapshot}
+                  className="text-[10px] text-slate-500 font-medium w-8 text-right shrink-0 hidden sm:block"
+                />
                 
                 <div className="flex items-center gap-2 sm:gap-4 shrink-0">
                   <button 
@@ -1222,8 +1510,16 @@ const fetchSongDetailForTrack = async (trackId: string | null, forceRegenerate: 
                   <button 
                     onClick={() => playingTrack && togglePlay(playingTrack)}
                     className="w-9 h-9 bg-slate-900 rounded-full flex items-center justify-center text-white hover:scale-105 hover:bg-slate-800 transition-all shadow-md shrink-0"
+                    title={isBuffering ? "Buffering..." : isPlaying ? "Pause" : "Play"}
+                    aria-busy={isBuffering}
                   >
-                    {isPlaying ? <Pause className="w-4 h-4" fill="currentColor" /> : <Play className="w-4 h-4 ml-0.5" fill="currentColor" />}
+                    {isBuffering ? (
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                    ) : isPlaying ? (
+                      <Pause className="w-4 h-4" fill="currentColor" />
+                    ) : (
+                      <Play className="w-4 h-4 ml-0.5" fill="currentColor" />
+                    )}
                   </button>
                   <button 
                     onClick={playNext}
@@ -1241,16 +1537,18 @@ const fetchSongDetailForTrack = async (trackId: string | null, forceRegenerate: 
                     handleSeek(percent);
                   }}
                 >
-                  <div 
+                  <PlaybackSeekFill
+                    subscribe={subscribeTime}
+                    getSnapshot={getCurrentTimeSnapshot}
+                    duration={duration}
                     className="absolute top-0 left-0 h-full bg-slate-800 rounded-full transition-colors"
-                    style={{ width: `${duration ? (currentTime / duration) * 100 : 0}%` }}
-                  >
-                    <div className="absolute right-0 top-1/2 -translate-y-1/2 translate-x-1/2 w-2.5 h-2.5 bg-white border border-slate-300 rounded-full shadow-sm opacity-0 group-hover:opacity-100 transition-opacity" />
-                  </div>
+                    showThumb
+                    thumbClassName="absolute right-0 top-1/2 -translate-y-1/2 translate-x-1/2 w-2.5 h-2.5 bg-white border border-slate-300 rounded-full shadow-sm opacity-0 group-hover:opacity-100 transition-opacity"
+                  />
                 </div>
                 
                 <span className="text-[10px] text-slate-500 font-medium w-8 shrink-0 hidden sm:block">
-                  {formatTime(duration)}
+                  {formatPlaybackTime(duration)}
                 </span>
               </div>
 
@@ -1436,34 +1734,37 @@ const fetchSongDetailForTrack = async (trackId: string | null, forceRegenerate: 
                 handleSeek(percent);
               }}
             >
-              <div 
+              <PlaybackSeekFill
+                subscribe={subscribeTime}
+                getSnapshot={getCurrentTimeSnapshot}
+                duration={duration}
                 className="absolute top-0 left-0 h-full bg-slate-800 transition-colors"
-                style={{ width: `${duration ? (currentTime / duration) * 100 : 0}%` }}
               />
             </div>
           </div>
 
           {/* Full Screen Song Detail & Lyrics Modal Overlay */}
           <div 
+            data-lenis-prevent
             className={cn(
-              "fixed inset-0 z-[60] bg-slate-50/95 backdrop-blur-3xl flex flex-col font-sans overflow-hidden transition-all duration-300 ease-out select-none",
+              "fixed inset-0 h-[100dvh] z-[60] bg-slate-50 flex flex-col font-sans overflow-hidden transition-all duration-300 ease-out select-none",
               isSongDetailOpen ? "opacity-100 pointer-events-auto translate-y-0" : "opacity-0 pointer-events-none translate-y-full"
             )}
           >
-            {/* Ambient Blurred Artwork Backdrop */}
-            {trackCover && (
-              <div className="absolute inset-0 z-0 overflow-hidden pointer-events-none opacity-30">
+            {/* Ambient Blurred Artwork Backdrop (mounted only when modal is open to save GPU) */}
+            {isSongDetailOpen && trackCover && (
+              <div className="absolute inset-0 z-0 overflow-hidden pointer-events-none opacity-25">
                 <img 
                   src={trackCover} 
                   alt="" 
-                  className="w-full h-full object-cover blur-3xl scale-150 transform transition-all duration-700 saturate-150" 
+                  className="w-full h-full object-cover blur-2xl scale-125" 
                 />
-                <div className="absolute inset-0 bg-gradient-to-b from-slate-50/40 via-white/80 to-white" />
+                <div className="absolute inset-0 bg-gradient-to-b from-slate-50/40 via-white/85 to-white" />
               </div>
             )}
 
             {/* Top Bar Navigation */}
-            <div className="h-[60px] shrink-0 border-b border-slate-200/60 px-4 sm:px-6 flex items-center justify-between bg-white/70 backdrop-blur-md relative z-10">
+            <div className="h-[60px] shrink-0 border-b border-slate-200/60 rounded-b-[20px] shadow-[0_2px_10px_rgba(15,23,42,0.04)] px-4 sm:px-6 flex items-center justify-between bg-white/85 backdrop-blur-md relative z-10">
               <button 
                 onClick={() => setIsSongDetailOpen(false)}
                 className="flex items-center gap-1.5 text-slate-700 hover:text-slate-900 font-medium text-sm transition-colors py-1 px-2 rounded-lg hover:bg-slate-100/80"
@@ -1472,10 +1773,20 @@ const fetchSongDetailForTrack = async (trackId: string | null, forceRegenerate: 
                 <span className="font-semibold hidden md:inline">Now Playing</span>
               </button>
 
-              <div className="text-center font-medium text-xs sm:text-sm text-slate-500 overflow-hidden max-w-[180px] sm:max-w-xs relative flex items-center justify-center whitespace-nowrap mask-fade-edges">
-                <div className={(trackTitle.length + trackArtist.length > 25) ? "animate-sliding-text" : ""}>
-                  {trackTitle} &bull; {trackArtist}
-                </div>
+              <div
+                className={cn(
+                  "font-medium text-xs sm:text-sm text-slate-500 overflow-hidden max-w-[180px] sm:max-w-xs relative flex items-center whitespace-nowrap mask-fade-edges",
+                  shouldMarqueeHeader ? "justify-start px-3" : "justify-center text-center px-2"
+                )}
+              >
+                {shouldMarqueeHeader ? (
+                  <div key={playingId || trackTitle} className="animate-marquee-pause">
+                    <span className="pr-10 shrink-0">{trackTitle} &bull; {trackArtist}</span>
+                    <span className="pr-10 shrink-0" aria-hidden="true">{trackTitle} &bull; {trackArtist}</span>
+                  </div>
+                ) : (
+                  <span>{trackTitle} &bull; {trackArtist}</span>
+                )}
               </div>
 
               <button 
@@ -1488,8 +1799,13 @@ const fetchSongDetailForTrack = async (trackId: string | null, forceRegenerate: 
             </div>
 
             {/* Scrollable Main Content */}
-            <div className="flex-1 overflow-y-auto w-full relative z-10">
-              <div className="w-full max-w-2xl mx-auto px-4 sm:px-8 py-6 flex flex-col items-center">
+            <div
+              data-lenis-prevent
+              data-lenis-prevent-wheel
+              data-lenis-prevent-touch
+              className="flex-1 min-h-0 overflow-y-auto overscroll-contain touch-pan-y w-full relative z-10"
+            >
+              <div className="w-full max-w-2xl mx-auto px-4 sm:px-8 pt-6 pb-16 flex flex-col items-center">
               
               {/* Tab Navigation: Details vs Queue */}
               <div className="flex items-center justify-center gap-8 max-w-xs mx-auto mb-8 text-sm font-semibold shrink-0 w-full border-b border-slate-200/60 pb-3">
@@ -1552,16 +1868,21 @@ const fetchSongDetailForTrack = async (trackId: string | null, forceRegenerate: 
                         handleSeek(percent);
                       }}
                     >
-                      <div 
+                      <PlaybackSeekFill
+                        subscribe={subscribeTime}
+                        getSnapshot={getCurrentTimeSnapshot}
+                        duration={duration}
                         className="absolute top-0 left-0 h-full bg-slate-900 rounded-full"
-                        style={{ width: `${duration ? (currentTime / duration) * 100 : 0}%` }}
-                      >
-                        <div className="absolute right-0 top-1/2 -translate-y-1/2 translate-x-1/2 w-2.5 h-2.5 bg-white border border-slate-400 rounded-full shadow-sm" />
-                      </div>
+                        showThumb
+                        thumbClassName="absolute right-0 top-1/2 -translate-y-1/2 translate-x-1/2 w-2.5 h-2.5 bg-white border border-slate-400 rounded-full shadow-sm"
+                      />
                     </div>
                     <div className="flex justify-between text-xs text-slate-500 font-medium mt-2">
-                      <span>{formatTime(currentTime)}</span>
-                      <span>{formatTime(duration)}</span>
+                      <PlaybackTimeDisplay
+                        subscribe={subscribeTime}
+                        getSnapshot={getCurrentTimeSnapshot}
+                      />
+                      <span>{formatPlaybackTime(duration)}</span>
                     </div>
                   </div>
 
@@ -1588,9 +1909,16 @@ const fetchSongDetailForTrack = async (trackId: string | null, forceRegenerate: 
                     <button 
                       onClick={() => playingTrack && togglePlay(playingTrack)}
                       className="w-14 h-14 bg-slate-900 rounded-full flex items-center justify-center text-white hover:scale-105 hover:bg-slate-800 transition-all shadow-lg"
-                      title={isPlaying ? "Pause" : "Play"}
+                      title={isBuffering ? "Buffering..." : isPlaying ? "Pause" : "Play"}
+                      aria-busy={isBuffering}
                     >
-                      {isPlaying ? <Pause className="w-6 h-6" fill="currentColor" /> : <Play className="w-6 h-6 ml-1" fill="currentColor" />}
+                      {isBuffering ? (
+                        <Loader2 className="w-6 h-6 animate-spin" />
+                      ) : isPlaying ? (
+                        <Pause className="w-6 h-6" fill="currentColor" />
+                      ) : (
+                        <Play className="w-6 h-6 ml-1" fill="currentColor" />
+                      )}
                     </button>
                     <button 
                       onClick={playNext}
@@ -1602,7 +1930,7 @@ const fetchSongDetailForTrack = async (trackId: string | null, forceRegenerate: 
                     <button 
                       onClick={handleRepeat}
                       className="p-2 transition-opacity hover:opacity-70 outline-none flex items-center justify-center"
-                      title={repeatMode === 0 ? "Mode putar biasa" : repeatMode === 1 ? "Ulangi Playlist" : "Ulangi Satu Lagu"}
+                      title={repeatMode === 0 ? "Normal playback" : repeatMode === 1 ? "Repeat playlist" : "Repeat one song"}
                     >
                       {repeatMode === 2 ? (
                         <Repeat1 className="w-5 h-5 text-slate-800" />
@@ -1652,46 +1980,6 @@ const fetchSongDetailForTrack = async (trackId: string | null, forceRegenerate: 
                           Regenerate AI
                         </button>
                       )}
-                      <button 
- 
-                        onClick={async () => {
-                          if (songDetail.isShowingTranslation) {
-                            setSongDetail(prev => ({ ...prev, isShowingTranslation: false }));
-                            return;
-                          }
-                          if (songDetail.translatedDescription) {
-                            setSongDetail(prev => ({ ...prev, isShowingTranslation: true }));
-                            return;
-                          }
-                          if (!songDetail.description) return;
-                        
-                          setSongDetail(prev => ({ ...prev, isTranslating: true }));
-                          try {
-                            const res = await fetch("/api/translate", {
-                              method: 'POST',
-                              headers: { 'Content-Type': 'application/json' },
-                              body: JSON.stringify({ text: songDetail.description, targetLanguage: "id" })
-                            });
-                            const data = await res.json();
-                            if (res.ok && data && data[0]) {
-                              const translated = data[0].map((item: any) => item[0]).join('');
-                              setSongDetail(prev => ({ ...prev, translatedDescription: translated, isShowingTranslation: true, isTranslating: false }));
-                            } else {
-                              setSongDetail(prev => ({ ...prev, isTranslating: false }));
-                            }
-                          } catch(e) {
-                            setSongDetail(prev => ({ ...prev, isTranslating: false }));
-                          }
-                        }}
-                        className={cn("transition-colors flex items-center justify-center rounded-full text-slate-400 hover:text-slate-700", songDetail.isShowingTranslation && "text-slate-700")}
-                        title="Translate"
-                      >
-                        {songDetail.isTranslating ? (
-                          <span className="w-3.5 h-3.5 rounded-full border-2 border-slate-300 border-t-slate-600 animate-spin" />
-                        ) : (
-                          <Languages className="w-3.5 h-3.5" />
-                        )}
-                      </button>
                     </div>
                     
                     {songDetail.isLoading ? (
@@ -1707,9 +1995,7 @@ const fetchSongDetailForTrack = async (trackId: string | null, forceRegenerate: 
                       </div>
                     ) : (
                       <div className="text-slate-700 text-sm sm:text-base leading-relaxed whitespace-pre-wrap mt-3 font-sans transition-all">
-                        {songDetail.isShowingTranslation && songDetail.translatedDescription 
-                          ? songDetail.translatedDescription 
-                          : (songDetail.description || "No description available for this track.")}
+                        {songDetail.description || "No description available for this track."}
                       </div>
                     )}
                   </div>
@@ -1775,10 +2061,16 @@ const fetchSongDetailForTrack = async (trackId: string | null, forceRegenerate: 
                             {playingTrack.artist}
                           </p>
                         </div>
-                        <div className="flex items-end gap-[3px] h-[14px] px-2 shrink-0 pb-1" title={isPlaying ? "Playing" : "Paused"}>
-                          <span className={cn("w-[2.5px] rounded-t-sm bg-slate-700 transition-all duration-300", isPlaying ? "h-[10px] animate-[pulse_0.6s_ease-in-out_infinite]" : "h-1.5")} />
-                          <span className={cn("w-[2.5px] rounded-t-sm bg-slate-700 transition-all duration-300", isPlaying ? "h-[14px] animate-[pulse_0.8s_ease-in-out_infinite_150ms]" : "h-1.5")} />
-                          <span className={cn("w-[2.5px] rounded-t-sm bg-slate-700 transition-all duration-300", isPlaying ? "h-[8px] animate-[pulse_0.5s_ease-in-out_infinite_300ms]" : "h-1.5")} />
+                        <div className="flex items-center justify-center h-[16px] px-2 shrink-0" title={isBuffering ? "Buffering..." : isPlaying ? "Playing" : "Paused"}>
+                          {isBuffering ? (
+                            <Loader2 className="w-4 h-4 animate-spin text-slate-500" />
+                          ) : (
+                            <div className="flex items-end gap-[3px] h-[14px] pb-0.5">
+                              <span className={cn("w-[2.5px] rounded-t-sm bg-slate-700 transition-all duration-300", isPlaying ? "h-[10px] animate-[pulse_0.6s_ease-in-out_infinite]" : "h-1.5")} />
+                              <span className={cn("w-[2.5px] rounded-t-sm bg-slate-700 transition-all duration-300", isPlaying ? "h-[14px] animate-[pulse_0.8s_ease-in-out_infinite_150ms]" : "h-1.5")} />
+                              <span className={cn("w-[2.5px] rounded-t-sm bg-slate-700 transition-all duration-300", isPlaying ? "h-[8px] animate-[pulse_0.5s_ease-in-out_infinite_300ms]" : "h-1.5")} />
+                            </div>
+                          )}
                         </div>
                       </div>
                     ) : (

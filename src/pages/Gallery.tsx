@@ -1,6 +1,6 @@
 import { ImageWithSkeleton } from "@/components/ImageWithSkeleton";
 import React from 'react';
-import { useEffect, useState, useRef, useCallback } from "react";
+import { useEffect, useState, useRef, useCallback, useMemo } from "react";
 import { createPortal } from "react-dom";
 import {
   collection,
@@ -22,6 +22,7 @@ import { PageTransition } from "@/components/PageTransition";
 import { Heart, Loader2, Share2, Download, Plus, X, Trash2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { SEO } from "@/components/SEO";
+import { getActiveSiteOrigin } from "@/lib/siteUrl";
 import { format } from "date-fns";
 import { useAuth } from "@/context/AuthContext";
 import { motion, AnimatePresence } from "motion/react";
@@ -524,10 +525,55 @@ export function Gallery() {
   };
 
   const selectedPhoto = selectedIndex !== null ? photos[selectedIndex] : null;
+  const siteOrigin = getActiveSiteOrigin();
+
+  const galleryStructuredData = useMemo(() => {
+    const imageItems = photos
+      .filter((p) => typeof p.src === "string" && p.src.startsWith("https://"))
+      .slice(0, 50)
+      .map((p) => ({
+        "@type": "ImageObject",
+        contentUrl: p.src,
+        url: `${siteOrigin}/gallery?photo=${encodeURIComponent(p.id)}`,
+        name: p.caption
+          ? `${p.caption} – Irfan Rizki Aditri (Fanra)`
+          : "Visual Diaries Photo by Irfan Rizki Aditri (Fanra)",
+        caption: p.caption || "Photography by Irfan Rizki Aditri (Fanra)",
+        creator: {
+          "@type": "Person",
+          name: "Irfan Rizki Aditri",
+        },
+        ...(p.timestamp ? { datePublished: new Date(p.timestamp).toISOString().split("T")[0] } : {}),
+      }));
+
+    return {
+      "@context": "https://schema.org",
+      "@type": "ImageGallery",
+      name: "Gallery – Visual Diaries of Irfan Rizki Aditri (Fanra)",
+      url: `${siteOrigin}/gallery`,
+      description:
+        "Photography archive, captured moments, and visual diaries by Irfan Rizki Aditri (Fanra) – Perspective of Fanra.",
+      author: {
+        "@type": "Person",
+        name: "Irfan Rizki Aditri",
+        url: `${siteOrigin}/about`,
+      },
+      associatedMedia: imageItems,
+    };
+  }, [photos, siteOrigin]);
+
+  const firstHttpsPhoto = photos.find((p) => typeof p.src === "string" && p.src.startsWith("https://"));
 
   return (
     <>
-      <SEO title="Gallery" description="Visual Diaries of Irfan Rizki Aditri." url={window.location.href} />
+      <SEO
+        title="Gallery"
+        description="Visual Diaries & photography gallery by Irfan Rizki Aditri (Fanra) – Perspective of Fanra. Explore captured moments and creative visual photography."
+        keywords="Irfan Rizki Aditri Gallery, Fanra Photography, Visual Diaries, Perspective of Fanra Photos"
+        image={firstHttpsPhoto?.src}
+        imageAlt={firstHttpsPhoto?.caption ? `${firstHttpsPhoto.caption} – Irfan Rizki Aditri` : "Gallery of Irfan Rizki Aditri (Fanra)"}
+        structuredData={galleryStructuredData}
+      />
       <PageTransition>
       <div className="w-full space-y-8 pt-16 sm:pt-20 pb-16">
         <header className="space-y-4">
@@ -631,7 +677,11 @@ export function Gallery() {
                 {photo.src ? (
                   <ImageWithSkeleton
                     src={photo.src}
-                    alt={photo.caption || "Gallery photo"}
+                    alt={
+                      photo.caption
+                        ? `${photo.caption} – Photo by Irfan Rizki Aditri (Fanra)`
+                        : "Visual Diaries photo by Irfan Rizki Aditri (Fanra)"
+                    }
                     className="w-full h-full object-cover transition-transform duration-700"
                     loading="lazy"
                   />
@@ -784,7 +834,11 @@ export function Gallery() {
                 >
                   <ImageWithSkeleton
                     src={selectedPhoto.src}
-                    alt={selectedPhoto.caption || "Gallery preview"}
+                    alt={
+                      selectedPhoto.caption
+                        ? `${selectedPhoto.caption} – Photo by Irfan Rizki Aditri (Fanra)`
+                        : "Visual Diaries preview by Irfan Rizki Aditri (Fanra)"
+                    }
                     className="max-w-full max-h-[60vh] sm:max-h-[65vh] object-contain select-none cursor-pointer rounded-lg shadow-2xl"
                     draggable={false}
                     onClick={(e) => {

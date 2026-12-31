@@ -26,7 +26,7 @@ export function Admin() {
   if (!isAdmin) {
     return (
       <>
-        <SEO title="Access Denied" description="You do not have permission to access this page." />
+        <SEO title="Access Denied" description="You do not have permission to access this page." noIndex={true} />
         <PageTransition>
           <div className="min-h-screen bg-slate-50 flex items-center justify-center p-4 pt-24">
             <div className="text-center">
@@ -45,7 +45,7 @@ export function Admin() {
 
   return (
     <>
-      <SEO title="Admin Settings" description="Manage site content and settings." />
+      <SEO title="Admin Settings" description="Manage site content and settings." noIndex={true} />
       <PageTransition>
         <div className="min-h-screen bg-slate-50 pt-24 pb-12 px-4 sm:px-6 lg:px-8">
           <div className="max-w-5xl mx-auto space-y-8">

@@ -1,10 +1,26 @@
 import { SEO } from "@/components/SEO";
+import { getActiveSiteOrigin } from "@/lib/siteUrl";
 import { PageTransition } from "@/components/PageTransition";
 
 export function Lab() {
+  const siteOrigin = getActiveSiteOrigin();
+  const labStructuredData = {
+    "@context": "https://schema.org",
+    "@type": "WebPage",
+    name: "The Lab – Perspective of Fanra",
+    url: `${siteOrigin}/lab`,
+    description:
+      "Experimental playground for physics simulations, web prototypes, and technical tools by Irfan Rizki Aditri (Fanra).",
+  };
+
   return (
     <>
-      <SEO title="Lab" description="A place for my experiments, tests, and small tools." url={window.location.href} />
+      <SEO
+        title="The Lab"
+        description="The Lab by Irfan Rizki Aditri (Fanra) – Perspective of Fanra. Technical experiments, interactive physics simulations, and coding prototypes."
+        keywords="The Lab Fanra, Irfan Rizki Aditri Experiments, Perspective of Fanra"
+        structuredData={labStructuredData}
+      />
       <PageTransition>
       <div className="w-full min-h-[60vh] flex flex-col items-center justify-center py-16 px-4 text-center">
         <img 
@@ -21,9 +37,9 @@ export function Lab() {
           This space is currently under construction. I'll be sharing my technical experiments, interactive simulations, and coding playgrounds here soon.
         </p>
         
-        <div className="inline-flex items-center justify-center px-8 py-3 bg-slate-900 text-white text-sm sm:text-base font-medium rounded-xl shadow-sm hover:bg-slate-800 transition-colors cursor-not-allowed opacity-80">
+        <p className="text-slate-400 text-sm sm:text-base font-medium tracking-wide">
           Coming Soon
-        </div>
+        </p>
       </div>
     </PageTransition>
     </>

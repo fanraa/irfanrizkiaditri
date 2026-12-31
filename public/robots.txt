@@ -1,4 +1,43 @@
+# Perspective of Fanra - Irfan Rizki Aditri
+# Allow all search engines, image crawlers, and AI assistants
 User-agent: *
 Allow: /
+Disallow: /admin
 
-Sitemap: https://irfanrizkiaditri.site/sitemap.xml
+User-agent: Googlebot
+Allow: /
+Disallow: /admin
+
+User-agent: Googlebot-Image
+Allow: /
+
+User-agent: Bingbot
+Allow: /
+Disallow: /admin
+
+User-agent: DuckDuckBot
+Allow: /
+Disallow: /admin
+
+User-agent: GPTBot
+Allow: /
+Disallow: /admin
+
+User-agent: OAI-SearchBot
+Allow: /
+Disallow: /admin
+
+User-agent: PerplexityBot
+Allow: /
+Disallow: /admin
+
+User-agent: ClaudeBot
+Allow: /
+Disallow: /admin
+
+User-agent: Google-Extended
+Allow: /
+Disallow: /admin
+
+Host: irfanrizkiaditri.vercel.app
+Sitemap: https://irfanrizkiaditri.vercel.app/sitemap.xml

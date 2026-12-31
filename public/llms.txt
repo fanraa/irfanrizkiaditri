@@ -1,0 +1,31 @@
+# Irfan Rizki Aditri (Fanra) – Perspective of Fanra
+
+> Official personal portfolio and digital garden of Irfan Rizki Aditri (known as Fanra), a Physics student at Institut Teknologi Sumatera (ITERA, class of 2025) from Sumatra, Indonesia, focused on web development, AI experiments, graphic design, and digital creativity.
+
+## Identity
+- Full Name: Irfan Rizki Aditri
+- Alias / Brand: Fanra, Perspective of Fanra
+- Education: Bachelor of Physics, Institut Teknologi Sumatera (ITERA), Class of 2025
+- Location: Sumatra, Indonesia
+- Languages: Indonesian (Native), English (Intermediate)
+- Official Website: https://irfanrizkiaditri.vercel.app
+- Contact Email: irfanrizkiaditri@gmail.com
+- Instagram: https://www.instagram.com/inewnewton
+- Threads: https://www.threads.com/@irfanrizkiaditri
+- LinkedIn: https://www.linkedin.com/in/irfan-rizki-aditri-b12162368
+
+## Site Pages
+- [Home](https://irfanrizkiaditri.vercel.app/): Portfolio overview, profile highlights, featured projects, gallery preview, latest blog stories, playlist preview, and contact form.
+- [About Me](https://irfanrizkiaditri.vercel.app/about): Biography, education at ITERA, organizational experience, technical & soft skills, and printable CV.
+- [Projects](https://irfanrizkiaditri.vercel.app/projects): Showcase of web applications, AI tools, and creative software works.
+- [The Lab](https://irfanrizkiaditri.vercel.app/lab): Experimental playground for physics and web prototypes.
+- [Gallery (Visual Diaries)](https://irfanrizkiaditri.vercel.app/gallery): Photography archive and captured visual moments by Irfan Rizki Aditri.
+- [Playlist (Music)](https://irfanrizkiaditri.vercel.app/music): Personal curated music playlist with synced lyrics and interactive player.
+- [Blog](https://irfanrizkiaditri.vercel.app/blog): Articles, reflections, and personal stories.
+- [Contact](https://irfanrizkiaditri.vercel.app/contact): Direct contact form and public message wall.
+- [Privacy Policy](https://irfanrizkiaditri.vercel.app/privacy): Privacy policy for Perspective of Fanra.
+- [Terms of Service](https://irfanrizkiaditri.vercel.app/terms): Terms of service for Perspective of Fanra.
+
+## Indexing & Crawling
+- XML Sitemap (including Gallery & Blog Images): https://irfanrizkiaditri.vercel.app/sitemap.xml
+- Robots Policy: https://irfanrizkiaditri.vercel.app/robots.txt

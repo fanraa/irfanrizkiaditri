@@ -1,10 +1,26 @@
 import { SEO } from "@/components/SEO";
+import { getActiveSiteOrigin } from "@/lib/siteUrl";
 import { PageTransition } from "@/components/PageTransition";
 
 export function Privacy() {
+  const siteOrigin = getActiveSiteOrigin();
+  const privacyStructuredData = {
+    "@context": "https://schema.org",
+    "@type": "WebPage",
+    name: "Privacy Policy – Perspective of Fanra",
+    url: `${siteOrigin}/privacy`,
+    description:
+      "Official Privacy Policy for Perspective of Fanra, the personal portfolio website of Irfan Rizki Aditri.",
+  };
+
   return (
     <>
-      <SEO title="Privacy Policy" description="Privacy Policy for Irfan Rizki Aditri web applications." url={window.location.href} />
+      <SEO
+        title="Privacy Policy"
+        description="Privacy Policy for Perspective of Fanra – official portfolio website of Irfan Rizki Aditri (Fanra)."
+        keywords="Privacy Policy, Perspective of Fanra, Irfan Rizki Aditri"
+        structuredData={privacyStructuredData}
+      />
       <PageTransition>
       <div className="w-full max-w-3xl mx-auto py-16 px-4 sm:px-8">
         <div className="space-y-8 text-slate-800">

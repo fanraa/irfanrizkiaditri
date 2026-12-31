@@ -1,11 +1,12 @@
 import { motion } from "motion/react";
-import { useEffect, useState, FormEvent } from "react";
+import { useEffect, useState, useMemo, FormEvent } from "react";
 import { collection, addDoc, query, onSnapshot, where, deleteDoc, doc } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { PageTransition } from "@/components/PageTransition";
 import { Loader2, CheckCircle2, MessageSquare, Trash2 } from "lucide-react";
 import { format } from "date-fns";
 import { SEO } from "@/components/SEO";
+import { getActiveSiteOrigin } from "@/lib/siteUrl";
 
 interface WallMessage {
   id: string;
@@ -143,9 +144,33 @@ export function Contact() {
     }
   };
 
+  const siteOrigin = getActiveSiteOrigin();
+  const contactStructuredData = useMemo(
+    () => ({
+      "@context": "https://schema.org",
+      "@type": "ContactPage",
+      name: "Contact Irfan Rizki Aditri (Fanra)",
+      url: `${siteOrigin}/contact`,
+      description:
+        "Reach out to Irfan Rizki Aditri (Fanra) via email, social profiles, or leave a note on the public message wall.",
+      mainEntity: {
+        "@type": "Person",
+        name: "Irfan Rizki Aditri",
+        email: "mailto:irfanrizkiaditri@gmail.com",
+        url: `${siteOrigin}/`,
+      },
+    }),
+    [siteOrigin]
+  );
+
   return (
     <>
-      <SEO title="Contact" description="Contact Irfan Rizki Aditri." url={window.location.href} />
+      <SEO
+        title="Contact"
+        description="Contact Irfan Rizki Aditri (Fanra) – Perspective of Fanra. Send a message, leave a note on the public wall, or connect via email and social media."
+        keywords="Contact Irfan Rizki Aditri, Fanra Contact, Perspective of Fanra"
+        structuredData={contactStructuredData}
+      />
       <PageTransition>
         <div className="relative min-h-screen w-full overflow-x-hidden">
           

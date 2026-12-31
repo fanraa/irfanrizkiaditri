@@ -6,6 +6,9 @@ import path from "path";
 import fs from "fs";
 import { createServer as createViteServer } from "vite";
 import ytSearch from "yt-search";
+import sitemapHandler from "./api/sitemap";
+import robotsHandler from "./api/robots";
+import llmsHandler from "./api/llms";
 
 const rateLimitMap = new Map<string, { count: number; lastReset: number }>();
 const RATE_LIMIT = 20; // max requests per minute
@@ -16,6 +19,27 @@ async function startServer() {
   const PORT = 3000;
 
   app.use(express.json());
+
+  app.use((req, res, next) => {
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
+    res.setHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
+    if (req.secure || req.headers["x-forwarded-proto"] === "https") {
+      res.setHeader("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
+    }
+    next();
+  });
+
+  // Dynamic SEO endpoints that adapt automatically to the active domain
+  app.get("/sitemap.xml", (req, res) => {
+    void sitemapHandler(req as any, res as any);
+  });
+  app.get("/robots.txt", (req, res) => {
+    robotsHandler(req as any, res as any);
+  });
+  app.get("/llms.txt", (req, res) => {
+    void llmsHandler(req as any, res as any);
+  });
 
 
   const DATA_DIR = path.join(process.cwd(), '.data');

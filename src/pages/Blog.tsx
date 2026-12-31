@@ -1,11 +1,12 @@
 import { ImageWithSkeleton } from "@/components/ImageWithSkeleton";
-import React, { useEffect, useState, useRef, useCallback } from "react";
+import React, { useEffect, useState, useRef, useCallback, useMemo } from "react";
 import { collection, getDocs, doc, updateDoc, increment, query, orderBy, limit, startAfter, QueryDocumentSnapshot, DocumentData } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { PageTransition } from "@/components/PageTransition";
 import { format } from "date-fns";
 import { FileText, Loader2, ArrowLeft, Eye, Share2 } from "lucide-react";
 import { SEO } from "@/components/SEO";
+import { getActiveSiteOrigin } from "@/lib/siteUrl";
 import { useSearchParams } from "react-router-dom";
 import { motion, AnimatePresence } from "motion/react";
 
@@ -333,9 +334,65 @@ export function Blog() {
     }
   };
 
+  const siteOrigin = getActiveSiteOrigin();
+  const blogStructuredData = useMemo(() => {
+    if (selectedPost) {
+      const postImage = selectedPost.image || selectedPost.imageUrl;
+      return {
+        "@context": "https://schema.org",
+        "@type": "BlogPosting",
+        headline: selectedPost.title || "Blog Post",
+        description: selectedPost.excerpt || "Article by Irfan Rizki Aditri (Fanra).",
+        url: `${siteOrigin}/blog?id=${encodeURIComponent(selectedPost.id)}`,
+        ...(postImage && postImage.startsWith("https://") ? { image: postImage } : {}),
+        ...(selectedPost.timestamp
+          ? { datePublished: new Date(selectedPost.timestamp).toISOString() }
+          : {}),
+        author: {
+          "@type": "Person",
+          name: "Irfan Rizki Aditri",
+          url: `${siteOrigin}/about`,
+        },
+        publisher: {
+          "@type": "Person",
+          name: "Perspective of Fanra",
+          url: `${siteOrigin}/`,
+        },
+      };
+    }
+
+    return {
+      "@context": "https://schema.org",
+      "@type": "Blog",
+      name: "Blog – Perspective of Fanra by Irfan Rizki Aditri",
+      url: `${siteOrigin}/blog`,
+      description:
+        "Articles, stories, reflections, and tech insights written by Irfan Rizki Aditri (Fanra).",
+      author: {
+        "@type": "Person",
+        name: "Irfan Rizki Aditri",
+        url: `${siteOrigin}/about`,
+      },
+    };
+  }, [selectedPost, siteOrigin]);
+
+  const activeBlogImage = selectedPost?.image || selectedPost?.imageUrl;
+
   return (
     <>
-      <SEO title={selectedPost ? selectedPost.title || "Blog Post" : "Blog"} description={selectedPost ? selectedPost.excerpt : "Read my latest articles, stories, and thoughts."} url={window.location.href} />
+      <SEO
+        title={selectedPost ? selectedPost.title || "Blog Post" : "Blog"}
+        description={
+          selectedPost
+            ? selectedPost.excerpt || "Read this article by Irfan Rizki Aditri (Fanra)."
+            : "Read articles, reflections, stories, and tech insights by Irfan Rizki Aditri (Fanra) – Perspective of Fanra."
+        }
+        image={activeBlogImage}
+        imageAlt={selectedPost?.title || "Perspective of Fanra Blog"}
+        type={selectedPost ? "article" : "website"}
+        keywords="Irfan Rizki Aditri Blog, Fanra Articles, Perspective of Fanra, Stories, Tech Blog"
+        structuredData={blogStructuredData}
+      />
       <div className="absolute top-0 left-[50%] right-[50%] -ml-[50vw] -mr-[50vw] w-screen h-full overflow-hidden pointer-events-none z-0">
         <div className="absolute top-[-72px] inset-x-0 h-[600px] bg-slate-950 z-0 pointer-events-none" style={{ maskImage: 'linear-gradient(to bottom, black 50%, transparent 100%)', WebkitMaskImage: 'linear-gradient(to bottom, black 50%, transparent 100%)' }}><StarryBackground /></div>
       </div>

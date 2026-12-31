@@ -1,0 +1,4 @@
+Contact: mailto:irfanrizkiaditri@gmail.com
+Preferred-Languages: en, id
+Canonical: https://irfanrizkiaditri.vercel.app/.well-known/security.txt
+Expires: 2028-12-31T23:59:59.000Z

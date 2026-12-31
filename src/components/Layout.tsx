@@ -49,30 +49,28 @@ export function Layout({ children }: LayoutProps) {
           </div>
         )}
       </div>
-      <div className="absolute inset-0 w-full h-full pointer-events-none z-0 overflow-hidden mix-blend-multiply">
-        <div className="absolute inset-0 opacity-70">
-          {/* Top to Middle */}
-          <div className="absolute top-[5%] left-[-10%] w-[80vw] h-[30%] min-h-[600px] md:w-[50vw] filter blur-[100px] md:blur-[180px] opacity-40 bg-sky-300"></div>
-          <div className="absolute top-[10%] right-[-10%] w-[70vw] h-[35%] min-h-[600px] md:w-[40vw] filter blur-[100px] md:blur-[180px] opacity-40 bg-rose-200"></div>
-          
-          {/* Middle */}
-          <div className="absolute top-[30%] left-[10%] w-[90vw] h-[35%] min-h-[600px] md:w-[55vw] filter blur-[100px] md:blur-[180px] opacity-40 bg-amber-200"></div>
-          <div className="absolute top-[45%] right-[-5%] w-[85vw] h-[40%] min-h-[600px] md:w-[60vw] filter blur-[100px] md:blur-[180px] opacity-40 bg-emerald-200"></div>
-          
-          {/* Bottom */}
-          <div className="absolute top-[65%] left-[-10%] w-[80vw] h-[35%] min-h-[600px] md:w-[50vw] filter blur-[100px] md:blur-[180px] opacity-40 bg-purple-300"></div>
-          <div className="absolute top-[80%] right-[10%] w-[75vw] h-[30%] min-h-[600px] md:w-[40vw] filter blur-[100px] md:blur-[180px] opacity-40 bg-cyan-300"></div>
-        </div>
-      </div>
+      {location.pathname !== '/music' && (
+        <div
+          className="absolute inset-0 w-full h-full pointer-events-none z-0 overflow-hidden opacity-60"
+          style={{
+            backgroundImage: [
+              'radial-gradient(60% 24% at 15% 12%, rgba(125, 211, 252, 0.34) 0%, transparent 70%)',
+              'radial-gradient(55% 24% at 88% 18%, rgba(254, 205, 211, 0.32) 0%, transparent 70%)',
+              'radial-gradient(65% 24% at 45% 40%, rgba(253, 230, 138, 0.28) 0%, transparent 70%)',
+              'radial-gradient(65% 26% at 82% 58%, rgba(167, 243, 208, 0.30) 0%, transparent 70%)',
+              'radial-gradient(60% 24% at 18% 76%, rgba(216, 180, 254, 0.30) 0%, transparent 70%)',
+              'radial-gradient(55% 22% at 80% 90%, rgba(103, 232, 249, 0.28) 0%, transparent 70%)',
+            ].join(', '),
+          }}
+        />
+      )}
 
       {!inCharacterMode && <Navbar />}
       <main className={cn(
         "flex-1 w-full relative z-10",
         inCharacterMode
           ? "w-full min-h-[100dvh] flex flex-col justify-center items-center overflow-hidden p-0 m-0 max-w-none"
-          : location.pathname === '/about'
-            ? "w-full p-0 m-0 max-w-none pt-0 pb-10 md:pb-16"
-            : "container mx-auto px-4 sm:px-8 lg:px-12 pt-12 pb-10 md:pt-20 md:pb-16 max-w-7xl"
+          : "container mx-auto px-4 sm:px-8 lg:px-12 pt-12 pb-10 md:pt-20 md:pb-16 max-w-7xl"
       )}>
         {children}
       </main>
@@ -118,18 +116,14 @@ export function Layout({ children }: LayoutProps) {
               {/* Middle Column - Exploration */}
               <div className="md:col-span-4 space-y-4 flex flex-col items-center md:items-start text-center md:text-left">
                 <h3 className="font-semibold text-white/90 tracking-widest uppercase text-xs">EXPLORATION</h3>
-                <div className="grid grid-cols-2 gap-x-12 gap-y-4">
-                  <div className="flex flex-col space-y-3 items-center md:items-start">
-                    <Link to="/" className="hover:text-white transition-colors text-xs text-slate-400">Home</Link>
-                    <Link to="/projects" className="hover:text-white transition-colors text-xs text-slate-400">Projects</Link>
-                    <Link to="/blog" className="hover:text-white transition-colors text-xs text-slate-400">Blog</Link>
-                    <Link to="/lab" className="hover:text-white transition-colors text-xs text-slate-400">The Lab</Link>
-                  </div>
-                  <div className="flex flex-col space-y-3 items-center md:items-start">
-                    <Link to="/gallery" className="hover:text-white transition-colors text-xs text-slate-400">Gallery</Link>
-                    <Link to="/music" className="hover:text-white transition-colors text-xs text-slate-400">Playlist</Link>
-                    <Link to="/contact" className="hover:text-white transition-colors text-xs text-slate-400">Contact</Link>
-                  </div>
+                <div className="grid grid-cols-2 gap-x-12 gap-y-3 justify-items-center md:justify-items-start">
+                  <Link to="/" className="hover:text-white transition-colors text-xs text-slate-400">Home</Link>
+                  <Link to="/gallery" className="hover:text-white transition-colors text-xs text-slate-400">Gallery</Link>
+                  <Link to="/projects" className="hover:text-white transition-colors text-xs text-slate-400">Projects</Link>
+                  <Link to="/music" className="hover:text-white transition-colors text-xs text-slate-400">Playlist</Link>
+                  <Link to="/blog" className="hover:text-white transition-colors text-xs text-slate-400">Blog</Link>
+                  <Link to="/contact" className="hover:text-white transition-colors text-xs text-slate-400">Contact</Link>
+                  <Link to="/lab" className="col-span-2 md:col-span-1 justify-self-center md:justify-self-start hover:text-white transition-colors text-xs text-slate-400">The Lab</Link>
                 </div>
               </div>
 
@@ -161,7 +155,7 @@ export function Layout({ children }: LayoutProps) {
             </div>
 
             <div className="mt-16 pt-8 border-t border-slate-800/60 flex flex-col md:flex-row items-center justify-between gap-6 md:gap-4 text-xs text-slate-500 relative z-20 text-center md:text-left">
-              <div>© 2026 PERSPECTIVE OF FANRA</div>
+              <div>© {new Date().getFullYear()} PERSPECTIVE OF FANRA</div>
               <div className="flex flex-col md:flex-row items-center space-y-3 md:space-y-0 md:space-x-6">
                 <Link to="/privacy" className="hover:text-white transition-colors">Privacy Policy</Link>
                 <Link to="/terms" className="hover:text-white transition-colors">Terms of Service</Link>

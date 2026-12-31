@@ -1,7 +1,7 @@
-import { SEO } from "@/components/SEO";
-import React, { useState } from 'react';
+import { SEO, DEFAULT_OG_IMAGE } from "@/components/SEO";
+import { getActiveSiteOrigin, getActiveSiteHost } from "@/lib/siteUrl";
+import React, { useState, useMemo } from 'react';
 import { PageTransition } from "@/components/PageTransition";
-import { HomeVideo } from "@/components/HomeVideo";
 import { useAuth } from "@/context/AuthContext";
 import { Mail, MapPin, Globe, Languages } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -93,9 +93,59 @@ export function About() {
     ]
   };
 
+  const siteOrigin = getActiveSiteOrigin();
+  const siteHost = getActiveSiteHost();
+
+  const aboutStructuredData = useMemo(
+    () => ({
+      "@context": "https://schema.org",
+      "@type": "ProfilePage",
+      name: "About Irfan Rizki Aditri (Fanra)",
+      url: `${siteOrigin}/about`,
+      mainEntity: {
+        "@type": "Person",
+        "@id": `${siteOrigin}/#person`,
+        name: "Irfan Rizki Aditri",
+        alternateName: "Fanra",
+        url: `${siteOrigin}/`,
+        image: DEFAULT_OG_IMAGE,
+        email: "mailto:irfanrizkiaditri@gmail.com",
+        jobTitle: "Physics Student & Web Developer",
+        description:
+          "Physics student at Institut Teknologi Sumatera (ITERA) with a passion for web development, AI experiments, UI/UX design, and graphic design.",
+        alumniOf: {
+          "@type": "CollegeOrUniversity",
+          name: "Institut Teknologi Sumatera (ITERA)",
+        },
+        knowsAbout: [
+          "Physics",
+          "React",
+          "TypeScript",
+          "Tailwind CSS",
+          "Node.js",
+          "Firebase",
+          "Web Development",
+          "UI/UX Design",
+          "Graphic Design",
+        ],
+        sameAs: [
+          "https://www.instagram.com/inewnewton",
+          "https://www.threads.com/@irfanrizkiaditri",
+          "https://www.linkedin.com/in/irfan-rizki-aditri-b12162368",
+        ],
+      },
+    }),
+    [siteOrigin]
+  );
+
   return (
     <>
-      <SEO title="About" description="About Irfan Rizki Aditri - Physics Student and Web Developer." url={window.location.href} />
+      <SEO
+        title="About Me"
+        description="About Irfan Rizki Aditri (Fanra) – Physics student at Institut Teknologi Sumatera (ITERA), independent web developer, UI/UX & graphic designer, education, experience, and CV."
+        keywords="About Irfan Rizki Aditri, Fanra CV, ITERA Physics Student, Web Developer Indonesia, Perspective of Fanra"
+        structuredData={aboutStructuredData}
+      />
       
       {/* Hide navbar and footer during print by injecting a style tag just in case */}
             <style>{`
@@ -114,14 +164,9 @@ export function About() {
       `}</style>
       
       <PageTransition>
-        {/* Full-bleed Top Ambient Video Background */}
-        <div className="print:hidden w-full relative mb-4 sm:mb-6">
-          <HomeVideo fullBleed={false} className="w-full" />
-        </div>
-
-        <div className="w-full max-w-4xl mx-auto py-4 sm:py-6 px-4 sm:px-8 print:py-0 print:px-0">
+        <div className="w-full max-w-4xl mx-auto py-8 sm:py-12 px-2 sm:px-4 print:py-0 print:px-0">
           
-          <div className="mb-16 print:hidden text-center flex flex-col items-center">
+          <div className="mb-12 sm:mb-16 print:hidden text-center flex flex-col items-center">
             <h1 className="text-3xl font-bold text-[#0f172a] mb-4">{isIndo ? "Tentang Saya" : "About Me"}</h1>
             <p className="text-sm sm:text-base text-[#475569] leading-relaxed max-w-3xl text-center">
               {t.profileDesc}
@@ -151,7 +196,7 @@ export function About() {
                 </div>
                 <div className="flex items-center gap-2">
                   <Globe className="w-3 h-3 sm:w-4 sm:h-4 print:w-3 print:h-3" />
-                  <a href="https://irfanrizkiaditri.site" target="_blank" rel="noreferrer" className="hover:text-[#0f172a]">irfanrizkiaditri.site</a>
+                  <a href={siteOrigin} target="_blank" rel="noreferrer" className="hover:text-[#0f172a]">{siteHost}</a>
                 </div>
                 <div className="flex items-center gap-2">
                   <img src="https://cdn-icons-png.flaticon.com/128/3128/3128219.png" alt="LinkedIn" className="w-3.5 h-3.5 object-contain grayscale opacity-70 print:w-3 print:h-3" />

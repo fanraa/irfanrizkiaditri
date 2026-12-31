@@ -25,31 +25,23 @@ export function Navbar() {
   }, []);
 
   useEffect(() => {
-    if (mobileMenuOpen) {
-      document.body.style.overflow = "hidden";
-      document.documentElement.style.overflow = "hidden";
-    } else {
-      document.body.style.overflow = "unset";
-      document.documentElement.style.overflow = "unset";
-    }
-
+    if (!mobileMenuOpen) return;
+    document.body.style.overflow = "hidden";
+    document.documentElement.style.overflow = "hidden";
     return () => {
-      document.body.style.overflow = "unset";
-      document.documentElement.style.overflow = "unset";
+      document.body.style.overflow = "";
+      document.documentElement.style.overflow = "";
     };
   }, [mobileMenuOpen]);
 
-  const [lastScrollY, setLastScrollY] = useState(0);
-
   useMotionValueEvent(scrollY, "change", (latest) => {
     if (latest < 20) {
-      setNavState("top");
+      if (navState !== "top") setNavState("top");
     } else if (latest > 60 && navState === "top") {
       setNavState("floating");
     } else if (latest > 20 && navState !== "floating" && navState !== "top") {
-       setNavState("floating");
+      setNavState("floating");
     }
-    setLastScrollY(latest);
   });
 
   const links = [
@@ -61,18 +53,6 @@ export function Navbar() {
     { href: "/blog", label: "Blog", iconSrc: "https://cdn-icons-png.flaticon.com/128/10412/10412582.png" },
     { href: "/contact", label: "Contact", iconSrc: "https://cdn-icons-png.flaticon.com/128/3721/3721935.png" },
   ];
-
-  // Prevent scroll when mobile menu is open
-  useEffect(() => {
-    if (mobileMenuOpen) {
-      document.body.style.overflow = "hidden";
-    } else {
-      document.body.style.overflow = "unset";
-    }
-    return () => {
-      document.body.style.overflow = "unset";
-    };
-  }, [mobileMenuOpen]);
 
   // Close mobile menu on route change
   useEffect(() => {
@@ -248,8 +228,10 @@ export function Navbar() {
                         to={link.href}
                         onClick={() => setMobileMenuOpen(false)}
                         className={cn(
-                          "flex justify-center items-center gap-2 px-4 py-3.5 rounded-xl font-bold transition-colors outline-none text-base tracking-wide bg-white/40 backdrop-blur-sm border border-transparent",
-                          isActive ? "bg-slate-900 text-white border-slate-800" : "text-slate-600 hover:bg-slate-100/60 hover:text-slate-900 hover:border-slate-200/50"
+                          "flex justify-center items-center gap-2 px-4 py-3.5 rounded-tl-[4px] rounded-tr-2xl rounded-br-[4px] rounded-bl-2xl font-bold transition-all duration-200 outline-none text-base tracking-wide border",
+                          isActive
+                            ? "bg-gradient-to-br from-slate-950 via-slate-800 to-slate-700 text-white border-slate-800 shadow-sm"
+                            : "bg-transparent border-transparent text-slate-600 hover:bg-slate-100 hover:text-slate-900 hover:border-slate-200/70"
                         )}
                       >
                         <span>{link.label}</span>
@@ -268,11 +250,13 @@ export function Navbar() {
                     to="/admin"
                     onClick={() => setMobileMenuOpen(false)}
                     className={cn(
-                      "flex justify-center px-4 py-3.5 rounded-xl font-bold transition-colors outline-none text-base tracking-wide bg-white/40 backdrop-blur-sm border border-transparent mt-2",
-                      location.pathname === "/admin" ? "bg-slate-900 text-white border-slate-800" : "text-slate-600 hover:bg-slate-100/60 hover:text-slate-900 hover:border-slate-200/50"
+                      "flex justify-center px-4 py-3.5 rounded-tl-[4px] rounded-tr-2xl rounded-br-[4px] rounded-bl-2xl font-bold transition-all duration-200 outline-none text-base tracking-wide border mt-2",
+                      location.pathname === "/admin"
+                        ? "bg-gradient-to-br from-slate-950 via-slate-800 to-slate-700 text-white border-slate-800 shadow-sm"
+                        : "bg-transparent border-transparent text-slate-600 hover:bg-slate-100 hover:text-slate-900 hover:border-slate-200/70"
                     )}
                   >
-                    Admin
+                    <span>Admin</span>
                   </Link>
                 )}
               </div>
@@ -292,7 +276,7 @@ export function Navbar() {
                     <img src="https://cdn-icons-png.flaticon.com/128/3128/3128219.png" alt="LinkedIn" className="w-5 h-5" />
                   </a>
                 </div>
-                <p className="text-xs text-slate-400">© 2026 Fanra.</p>
+                <p className="text-xs text-slate-400">© {new Date().getFullYear()} Fanra.</p>
               </div>
             </motion.div>
           </>

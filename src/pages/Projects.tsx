@@ -1,9 +1,10 @@
 import { SEO } from "@/components/SEO";
+import { getActiveSiteOrigin } from "@/lib/siteUrl";
 import { ImageWithSkeleton } from "@/components/ImageWithSkeleton";
 import { PageTransition } from "@/components/PageTransition";
 import { ExternalLink, Globe, Code2, Cpu, MessageSquare, Users, Sparkles } from "lucide-react";
 import { cn } from "@/lib/utils";
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useMemo } from "react";
 import { collection, query, orderBy, getDocs } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 
@@ -72,6 +73,7 @@ const projects = [
 
 export function Projects() {
   const [customProjects, setCustomProjects] = useState<any[]>([]);
+  const FANRADEV_URL = "";
 
   useEffect(() => {
     async function fetchProjects() {
@@ -87,10 +89,38 @@ export function Projects() {
   }, []);
   
   const displayProjects = customProjects.length > 0 ? customProjects : projects;
+  const siteOrigin = getActiveSiteOrigin();
+
+  const projectsStructuredData = useMemo(
+    () => ({
+      "@context": "https://schema.org",
+      "@type": "CollectionPage",
+      name: "Projects by Irfan Rizki Aditri (Fanra)",
+      url: `${siteOrigin}/projects`,
+      description:
+        "Web applications, AI platforms, games, and digital products built by Irfan Rizki Aditri (Fanra).",
+      mainEntity: {
+        "@type": "ItemList",
+        itemListElement: displayProjects.map((p, index) => ({
+          "@type": "ListItem",
+          position: index + 1,
+          name: p.title,
+          description: p.description,
+          url: p.link || p.url,
+        })),
+      },
+    }),
+    [displayProjects, siteOrigin]
+  );
 
   return (
     <>
-      <SEO title="Projects" description="Showcase of my latest tools, projects, and web development works." url={window.location.href} />
+      <SEO
+        title="Projects"
+        description="Showcase of web applications, AI tools, and creative software projects built by Irfan Rizki Aditri (Fanra) – Perspective of Fanra."
+        keywords="Irfan Rizki Aditri Projects, Fanra Projects, Fanratech, Vektorion, Fanrabot, Web Developer Portfolio"
+        structuredData={projectsStructuredData}
+      />
       <PageTransition>
       <div className="w-full space-y-12 pt-8 sm:pt-16 pb-16">
         <header className="space-y-4 max-w-2xl">
@@ -109,11 +139,11 @@ export function Projects() {
               href={(project.link || project.url)}
               target="_blank"
               rel="noreferrer"
-              className="group relative flex flex-col bg-white/20 backdrop-blur-lg rounded-2xl p-6 border border-white/40 shadow-[0_8px_30px_rgb(0,0,0,0.04)] hover:shadow-[0_8px_30px_rgb(0,0,0,0.08)] hover:border-white/60 hover:bg-white/30 transition-all duration-300 overflow-hidden"
+              className="group relative flex flex-col bg-white/20 backdrop-blur-lg rounded-tl-[4px] rounded-tr-2xl rounded-br-[4px] rounded-bl-2xl p-6 border border-white/40 shadow-[0_8px_30px_rgb(0,0,0,0.04)] hover:shadow-[0_8px_30px_rgb(0,0,0,0.08)] hover:border-white/60 hover:bg-white/30 transition-all duration-300 overflow-hidden"
             >
               <div className={cn("absolute inset-0 bg-gradient-to-br opacity-0 group-hover:opacity-100 transition-opacity duration-500", project.color || "from-slate-500/10 to-slate-400/10")} />
               
-              <div className="relative w-12 h-12 flex items-center justify-center mb-6 group-hover:scale-110 transition-transform duration-300">
+              <div className="relative w-12 h-12 flex items-center justify-center mb-6">
                 {typeof project.icon === 'string' ? <img src={project.icon} alt={project.title} className="w-full h-full object-cover rounded-full shadow-sm" /> : project.icon}
               </div>
               
@@ -132,6 +162,23 @@ export function Projects() {
               </div>
             </a>
           ))}
+        </div>
+
+        <div className="pt-4 text-center">
+          {FANRADEV_URL ? (
+            <a
+              href={FANRADEV_URL}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-block text-xs sm:text-sm text-slate-400 hover:text-slate-600 transition-colors font-display"
+            >
+              Visit Fanradev
+            </a>
+          ) : (
+            <span className="inline-block text-xs sm:text-sm text-slate-400/80 font-display select-none">
+              Visit Fanradev
+            </span>
+          )}
         </div>
       </div>
     </PageTransition>
